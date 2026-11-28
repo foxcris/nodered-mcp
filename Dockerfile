@@ -10,6 +10,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
  && useradd -m -u 1000 mcp
+COPY entrypoint.py /app/entrypoint.py
 USER mcp
 EXPOSE 8000
-CMD ["nodered-mcp"]
+CMD ["python3", "/app/entrypoint.py"]
