@@ -88,11 +88,13 @@ def test_ssl_context_self_signed_roundtrip(tmp_path, monkeypatch):
 class FakeHandler:
     """Minimaler Handler-Ersatz für forward(): zeichnet Status/Body auf."""
 
-    def __init__(self):
+    def __init__(self, accept=None):
         self.command = "POST"
         self.path = "/mcp"
         self.client_address = ("10.0.0.9", 5555)
         self.headers = {"Content-Length": "0", "Content-Type": "application/json"}
+        if accept:
+            self.headers["Accept"] = accept
         self.rfile = open(os.devnull, "rb")
         self.status = None
         self.body = b""
@@ -146,3 +148,19 @@ def test_forward_passes_http_error_through(monkeypatch):
     entrypoint.forward(h, "http://127.0.0.1:18888")
     assert h.status == 401
     assert h.body == b'{"error":"x"}'
+
+
+def test_forward_passes_accept_header(monkeypatch):
+    # fastmcp verlangt "application/json, text/event-stream" — ohne Accept -> -32600
+    import urllib.error
+
+    seen = {}
+
+    def capture(req, timeout=None):
+        seen["accept"] = req.headers.get("Accept")
+        raise urllib.error.URLError("stop")
+
+    monkeypatch.setattr(entrypoint.urllib.request, "urlopen", capture)
+    h = FakeHandler(accept="application/json, text/event-stream")
+    entrypoint.forward(h, "http://127.0.0.1:18888")
+    assert seen["accept"] == "application/json, text/event-stream"

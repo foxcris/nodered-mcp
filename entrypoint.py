@@ -74,10 +74,16 @@ def forward(handler, target_base: str) -> None:
     try:
         length = int(handler.headers.get("Content-Length") or 0)
         body = handler.rfile.read(length) if length else None
+        headers = {"Content-Type": handler.headers.get("Content-Type", "application/json")}
+        # Accept durchreichen — fastmcp verlangt "application/json, text/event-stream",
+        # sonst antwortet es mit -32600 (Not Acceptable)
+        accept = handler.headers.get("Accept")
+        if accept:
+            headers["Accept"] = accept
         req = urllib.request.Request(
             target_base + path,
             data=body,
-            headers={"Content-Type": handler.headers.get("Content-Type", "application/json")},
+            headers=headers,
             method=method,
         )
         try:
