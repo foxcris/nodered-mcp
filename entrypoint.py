@@ -92,45 +92,46 @@ def _post_form(path: str, form: dict) -> dict:
 def ha_access_token() -> str:
     """Gültigen HA-Access-Token liefern.
 
-    Primär HA-Login-Flow mit HA_USERNAME/HA_PASSWORD (browser-artiger Token,
-    darf Ingress-Sessions erstellen). Fällt auf HA_TOKEN (LLAT) zurück, wenn
-    keine Credentials konfiguriert sind. Refresht ~5 min vor Ablauf.
+    Primär Refresh-Token-Grant mit HA_TOKEN: seit HA 2026.11 ist das Profil-Token
+    ein Refresh Token, das nicht mehr direkt als Bearer akzeptiert wird (401) und
+    für /api/hassio/ingress/session ohnehin nicht zugelassen ist (LLAT-Sperre seit
+    Core 2023.3.3, core#89919). Der per grant_type=refresh_token erzeugte Access-
+    Token ist ein „normaler" Token und darf Ingress-Sessions erstellen.
+    Fällt auf HA_USERNAME/HA_PASSWORD (Login-Flow) zurück. Refresht ~5 min vor Ablauf.
     """
-    if not (HA_USERNAME and HA_PASSWORD):
-        return HA_TOKEN
     now = time.time()
     with _lock:
         if _ha_token_state["access"] and now < _ha_token_state["expires"] - 300:
             return _ha_token_state["access"]
-        if _ha_token_state["refresh"]:
-            try:
-                data = _post_form("/auth/token", {
-                    "grant_type": "refresh_token",
-                    "refresh_token": _ha_token_state["refresh"],
-                    "client_id": HA_CLIENT_ID,
-                })
-                _ha_token_state["access"] = data["access_token"]
-                _ha_token_state["refresh"] = data.get("refresh_token", _ha_token_state["refresh"])
-                _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
-                log("HA-Access-Token via Refresh erneuert")
-                return _ha_token_state["access"]
-            except Exception as exc:
-                log(f"HA-Token-Refresh fehlgeschlagen ({exc}), versuche Login")
-        code = _post_form("/auth/login", {
-            "client_id": HA_CLIENT_ID,
-            "username": HA_USERNAME,
-            "password": HA_PASSWORD,
-        })["auth_code"]
-        data = _post_form("/auth/token", {
-            "grant_type": "authorization_code",
-            "code": code,
-            "client_id": HA_CLIENT_ID,
-        })
-        _ha_token_state["access"] = data["access_token"]
-        _ha_token_state["refresh"] = data.get("refresh_token", "")
-        _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
-        log("HA-Access-Token via Login-Flow geholt")
-        return _ha_token_state["access"]
+        refresh = _ha_token_state["refresh"] or HA_TOKEN
+        if refresh:
+            data = _post_form("/auth/token", {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh,
+                "client_id": HA_CLIENT_ID,
+            })
+            _ha_token_state["access"] = data["access_token"]
+            _ha_token_state["refresh"] = data.get("refresh_token", refresh)
+            _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
+            log("HA-Access-Token via Refresh-Token-Grant geholt/erneuert")
+            return _ha_token_state["access"]
+        if HA_USERNAME and HA_PASSWORD:
+            code = _post_form("/auth/login", {
+                "client_id": HA_CLIENT_ID,
+                "username": HA_USERNAME,
+                "password": HA_PASSWORD,
+            })["auth_code"]
+            data = _post_form("/auth/token", {
+                "grant_type": "authorization_code",
+                "code": code,
+                "client_id": HA_CLIENT_ID,
+            })
+            _ha_token_state["access"] = data["access_token"]
+            _ha_token_state["refresh"] = data.get("refresh_token", "")
+            _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
+            log("HA-Access-Token via Login-Flow geholt")
+            return _ha_token_state["access"]
+        sys.exit("Fehler: HA_TOKEN (Refresh Token) oder HA_USERNAME+HA_PASSWORD setzen")
 
 def fetch_ingress_session() -> str:
     """Neue HA-Ingress-Session für das Addon holen (Access-Token als Bearer)."""
