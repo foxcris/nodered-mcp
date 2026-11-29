@@ -36,7 +36,7 @@ docker run --rm -e NODERED_URL=http://<ha-ip>:1880 \
 | Variable | Pflicht | Bedeutung |
 |---|---|---|
 | `NODERED_URL` | ja* | Direkte Base-URL der Node-RED Admin API, z. B. `http://<ha-ip>:18800` (Port-Mapping `18800:46836` im Addon — mit Ingress hört der Container auf 46836, nicht 1880) |
-| `HA_URL` + `HA_TOKEN` + `HA_INGRESS_ADDON` | ja* | Ingress-Weg: `HA_URL=http://<ha-ip>:8123`, `HA_TOKEN` = HA Long-Lived-Access-Token, `HA_INGRESS_ADDON=a0d7b954_nodered`. Entrypoint holt sich per `POST /api/hassio/ingress/session` eine Session und baut `NODERED_URL` selbst |
+| `HA_URL` + `HA_USERNAME` + `HA_PASSWORD` + `HA_INGRESS_ADDON` | ja* | Ingress-Weg: `HA_URL=http://<ha-ip>:8123`, `HA_USERNAME`/`HA_PASSWORD` = HA-Login (beliebiger User mit Panel-Zugriff auf das Addon; Admin nicht zwingend nötig), `HA_INGRESS_ADDON=a0d7b954_nodered`. Entrypoint holt sich per Login-Flow (`/auth/login` + `/auth/token`) einen Access-Token, erstellt damit per `POST /api/hassio/ingress/session` eine Session und baut `NODERED_URL` selbst. **LLAT (`HA_TOKEN`) funktioniert nicht**: seit HA Core 2023.3.3 lehnt `/api/hassio/ingress/session` Long-Lived Access Tokens mit 401 ab (home-assistant/core#89919) |
 | `NODERED_TOKEN` | nein** | Statischer Bearer-Token — dann kein Node-RED-Token-Refresh |
 | `NODERED_USERNAME` / `NODERED_PASSWORD` | nein** | Node-RED `adminAuth`-User; Entrypoint holt/erneuert den Token automatisch |
 | `TOKEN_REFRESH_SECONDS` | nein | Node-RED-Token-Refresh, Default `21600` (6 h) — muss kürzer sein als `sessionExpiryTime` (Default 7 Tage) |
@@ -58,7 +58,7 @@ Node-RED-Token/Ingress-Session werden über den Back-Proxy pro Request
 injiziert — der MCP-Prozess läuft dauerhaft durch, laufende KI-Sessions und
 ungespeicherte Flow-Änderungen (In-Memory-State) bleiben erhalten.
 
-\* entweder `NODERED_URL` **oder** die drei `HA_*`-Variablen.
+\* entweder `NODERED_URL` **oder** die `HA_*`-Variablen (Ingress-Weg).
 \*\* Token oder Username+Passwort — oder keines von beidem, wenn Node-RED kein
 `adminAuth` hat (wird zur Laufzeit erkannt, dann startet der Server ohne Token).
 
@@ -67,13 +67,13 @@ ungespeicherte Flow-Änderungen (In-Memory-State) bleiben erhalten.
 ```bash
 docker run --rm -p 8000:8000 \
   -e HA_URL=http://<ha-ip>:8123 \
-  -e HA_TOKEN=<long-lived-access-token> \
+  -e HA_USERNAME=<ha-user> -e HA_PASSWORD=<ha-pass> \
   -e HA_INGRESS_ADDON=a0d7b954_nodered \
   nodered-mcp:local
 ```
 
-Manueller Session-Test: `curl -s -X POST http://<ha-ip>:8123/api/hassio/ingress/session \
-  -H "Authorization: Bearer <LLAT>" -H "Content-Type: application/json" \
+Manueller Session-Test (Login-Flow — ein LLAT bekommt 401, siehe core#89919; zuerst `POST /auth/login` + `POST /auth/token` für einen access_token): `curl -s -X POST http://<ha-ip>:8123/api/hassio/ingress/session \
+  -H "Authorization: Bearer <access_token>" -H "Content-Type: application/json" \
   -d '{"addon":"a0d7b954_nodered"}'` → `data.session`, dann
 `http://<ha-ip>:8123/api/hassio_ingress/<session>/flows` aufrufen.
 
