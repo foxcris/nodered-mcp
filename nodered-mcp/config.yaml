@@ -1,6 +1,6 @@
 name: "nodered-mcp"
-description: "MCP-Server für Node-RED (ljmerza/nodered-mcp) mit Front-Auth-Proxy. Läuft im Host-Netz und spricht Node-RED direkt auf 127.0.0.1:46836 an (kein Ingress nötig)."
-version: "1.0.0"
+description: "MCP-Server für Node-RED (ljmerza/nodered-mcp) mit Bearer-Auth-Front-Proxy. Spricht Node-RED direkt auf 127.0.0.1 an (Host-Netz, kein HA-Ingress nötig)."
+version: "1.1.0"
 slug: "nodered_mcp"
 arch:
   - aarch64
@@ -9,7 +9,15 @@ host_network: true
 startup: application
 boot: auto
 init: false
+# Least Privilege: kein HA-/Supervisor-API-Zugriff nötig (Node-RED liegt lokal)
+homeassistant_api: false
+hassio_api: false
+ingress: false
 options:
   mcp_auth_token: ""
+  nodered_url: "http://127.0.0.1:46836"
+  front_port: 8000
 schema:
   mcp_auth_token: password
+  nodered_url: str
+  front_port: port
