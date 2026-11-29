@@ -1,12 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-TOKEN=$(jq -r '.mcp_auth_token // ""' /data/options.json)
-NODERED_URL=$(jq -r '.nodered_url // "http://127.0.0.1:46836"' /data/options.json)
-FRONT_PORT=$(jq -r '.front_port // 8000' /data/options.json)
-SSL=$(jq -r '.ssl // true' /data/options.json)
-CERTFILE=$(jq -r '.certfile // "fullchain.pem"' /data/options.json)
-KEYFILE=$(jq -r '.keyfile // "privkey.pem"' /data/options.json)
+# Optionen aus /data/options.json lesen — mit python3 (im Image vorhanden, jq nicht)
+if [ ! -f /data/options.json ]; then
+    echo "[run.sh] FEHLER: /data/options.json fehlt" >&2
+    exit 1
+fi
+eval "$(python3 - <<'PY'
+import json, shlex
+try:
+    o = json.load(open("/data/options.json"))
+except Exception as exc:
+    raise SystemExit(f"FEHLER: /data/options.json nicht lesbar: {exc}")
+def g(key, default):
+    v = o.get(key)
+    return default if v is None or v == "" else v
+ssl = g("ssl", True)
+print("TOKEN=" + shlex.quote(str(g("mcp_auth_token", ""))))
+print("NODERED_URL=" + shlex.quote(str(g("nodered_url", "http://127.0.0.1:46836"))))
+print("FRONT_PORT=" + shlex.quote(str(g("front_port", 8000))))
+print("SSL=" + shlex.quote("true" if ssl in (True, "true", "on", 1) else "false"))
+print("CERTFILE=" + shlex.quote(str(g("certfile", "fullchain.pem"))))
+print("KEYFILE=" + shlex.quote(str(g("keyfile", "privkey.pem"))))
+PY
+)"
 
 if [ -z "$TOKEN" ] || [ "${#TOKEN}" -lt 16 ]; then
     echo "FEHLER: Option mcp_auth_token fehlt oder < 16 Zeichen — Add-on startet nicht ohne Auth-Token." >&2
