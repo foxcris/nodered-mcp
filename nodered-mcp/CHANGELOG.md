@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/). Neueste Version oben.
 
+## 1.3.4 (2026-11-29)
+
+- test: Header-Case in Session-Header-Test korrigieren (urllib capitalize)
+
+
 ## 1.3.0
 
 - HTTPS für den MCP-Endpunkt: Option `ssl` (Default an). Eigene Zertifikate aus
