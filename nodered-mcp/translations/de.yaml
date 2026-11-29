@@ -1,0 +1,10 @@
+configuration:
+  mcp_auth_token:
+    name: "MCP-Auth-Token"
+    description: "Bearer-Token, den MCP-Clients als 'Authorization: Bearer <Token>' senden müssen. Pflicht, mindestens 16 Zeichen — ohne gültiges Token startet das Add-on nicht."
+  nodered_url:
+    name: "Node-RED-URL"
+    description: "Basis-URL der Node-RED Admin API. Default ist der Backend-Port des Node-RED-Add-ons auf dem gleichen Host."
+  front_port:
+    name: "MCP-Port (Host-Netzwerk)"
+    description: "Port, auf dem der MCP-Endpunkt auf dem Home-Assistant-Host lauscht (Host-Netzwerk). Nur LAN — nicht nach außen weiterleiten."

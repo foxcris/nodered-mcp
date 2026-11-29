@@ -1,0 +1,14 @@
+# Changelog
+
+Format: [Keep a Changelog](https://keepachangelog.com/). Neueste Version oben.
+
+## 1.1.0
+
+- Erstes Add-on-Release: MCP-Server für Node-RED als lokales HA-Add-on
+  (Host-Netzwerk, direkter Zugriff auf das Node-RED-Backend `127.0.0.1:46836`,
+  kein HA-Ingress nötig).
+- GUI-Optionen: `mcp_auth_token` (Bearer-Pflicht, ≥ 16 Zeichen, Start ohne Token
+  schlägt fehl), `nodered_url`, `front_port`.
+- Sicherheit: `homeassistant_api`/`hassio_api`/`ingress` aus, Bearer-Prüfung auf
+  jedem Request, nur LAN.
+- Doku (README/DOCS), Übersetzungen (en/de), Icon/Logo, Dockerfile-Labels.
