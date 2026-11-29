@@ -42,6 +42,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 NODERED_URL = os.environ.get("NODERED_URL", "").rstrip("/")
 HA_URL = os.environ.get("HA_URL", "").rstrip("/")
+# Optionale separate WS-URL für supervisor/ingress/session (z. B. intern, wenn der
+# öffentliche Reverse Proxy WS-Upgrades nicht zuverlässig durchreicht). Der
+# Datenpfad (Ingress-Base-URL) nutzt weiter HA_URL.
+HA_WS_URL = os.environ.get("HA_WS_URL", "").rstrip("/")
 HA_TOKEN = os.environ.get("HA_TOKEN", "")
 HA_INGRESS_ADDON = os.environ.get("HA_INGRESS_ADDON", "")
 # HA_TOKEN (LLAT) wird nur für die WebSocket-Auth bei supervisor/ingress/session
@@ -89,7 +93,8 @@ def fetch_ingress_session() -> str:
     """
     from websockets.sync.client import connect
 
-    ws_url = HA_URL.replace("https://", "wss://").replace("http://", "ws://") + "/api/websocket"
+    ws_base = HA_WS_URL or HA_URL
+    ws_url = ws_base.replace("https://", "wss://").replace("http://", "ws://") + "/api/websocket"
     with connect(ws_url, open_timeout=15) as ws:
         msg = json.loads(ws.recv())
         if msg.get("type") != "auth_required":
