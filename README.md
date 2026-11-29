@@ -3,23 +3,30 @@
 Docker-Image für den MCP-Server [`ljmerza/nodered-mcp`](https://github.com/ljmerza/nodered-mcp)
 (MCP-Server für Node-RED: Flows lesen/ändern/deployen via Admin API).
 
-**Besonderheit dieses Images:** Der Entrypoint (`entrypoint.py`) ist speziell für
-**Node-RED als Home-Assistant-Addon hinter dem HA-Ingress** gebaut. Node-RED ist dort
-nicht direkt per Port erreichbar, sondern nur über `/api/hassio_ingress/<session>/`.
-Da HA seit Core 2023.3.3 keine LLATs mehr für Ingress-Sessions über HTTP zulässt
-(core#89919) und `/auth/login`/`/auth/flow` entfernt wurden, holt sich der Entrypoint
-die Session über die **WebSocket-API** (`supervisor/ingress/session` +
-`supervisor/ingress/validate_session`, WS-Auth mit LLAT) und schickt bei Requests an
-den Ingress zusätzlich den HA-Bearer mit. Ein Front-Proxy (Port 8000) prüft
+**Empfohlenes Deployment: als lokales Home-Assistant-Add-on** (siehe
+[`nodered-mcp/README.md`](nodered-mcp/README.md)). Das Add-on läuft im Host-Netz des
+HA-Hosts und spricht das Node-RED-Backend direkt auf `127.0.0.1:46836` an — **kein
+HA-Ingress und keine HA-Auth nötig** (programmatischer Ingress-Zugriff ist seit
+HA 2023.3.3 nicht mehr möglich, core#89919; der Supervisor lehnt selbst per
+WebSocket-API erzeugte Sessions am HTTP-Ingress mit „No valid ingress session" ab).
+
+**Besonderheit dieses Images:** Der Entrypoint (`entrypoint.py`) bietet neben dem
+direkten `NODERED_URL`-Weg auch einen Legacy-**Ingress-Weg** für Node-RED als
+HA-Add-on hinter `/api/hassio_ingress/<session>/` (Session über die WebSocket-API,
+`supervisor/ingress/session` + `validate_session`). **Achtung:** Mit aktuellen
+HA-Versionen funktioniert dieser Weg nicht mehr — der HTTP-Ingress akzeptiert die
+programmatisch erzeugten Sessions nicht (401, „No valid ingress session“ im
+Supervisor-Log). Ein Front-Proxy (Port 8000) prüft
 `Authorization: Bearer $MCP_AUTH_TOKEN`, ein Back-Proxy injiziert pro Request das
 aktuelle Token — der MCP-Child läuft dadurch ohne Neustart mit rotierenden Sessions.
 
 - **Image:** `ghcr.io/<github-owner>/nodered-mcp:latest` (plus `:sha`-Tags)
 - **CI:** `.github/workflows/build-mcp-nodered.yml` — wöchentlich + on push, baut mit
   gha-Cache, **Trivy-Scan** (CRITICAL/HIGH → fail, kein Push), push nach ghcr.io
-- **Dependabot:** wöchentliche PRs für Base-Image, pip-Deps, Actions
-- **Deploy:** im ansible-setup-Repo (home2.yaml, Tag `setup-mcp-nodered`) läuft der
-  Container; watchtower aktualisiert ihn automatisch per Digest.
+- **Add-on-Repo:** `repository.yaml` im Root + Add-on in `nodered-mcp/` — in HA als
+  Custom-Repository `https://github.com/<owner>/nodered-mcp` hinzufügen.
+- **Deploy:** HA-Add-on auf dem HA-Host (Host-Netz, Port 8000). Updates laufen über
+  Add-on-Rebuild, das Image kommt frisch aus ghcr.io (CI baut bei Push auf `main`).
 
 ## Setup
 
@@ -47,7 +54,7 @@ docker run --rm -e NODERED_URL=http://<ha-ip>:1880 \
 | Variable | Pflicht | Bedeutung |
 |---|---|---|
 | `NODERED_URL` | ja* | Direkte Base-URL der Node-RED Admin API, z. B. `http://<ha-ip>:18800` (Port-Mapping `18800:46836` im Addon — mit Ingress hört der Container auf 46836, nicht 1880) |
-| `HA_URL` + `HA_TOKEN` + `HA_INGRESS_ADDON` | ja* | Ingress-Weg für Node-RED als HA-Addon: `HA_URL=https://home-assistant.example`, `HA_TOKEN` = HA-LLAT (über WS-Auth erlaubt), `HA_INGRESS_ADDON=a0d7b954_nodered`. Der Entrypoint holt die Ingress-Session über die **WebSocket-API** (`supervisor/ingress/session` + `validate_session` an `HA_WS_URL` bzw. `HA_URL`) und baut `NODERED_URL` auf `/api/hassio_ingress/<session>` selbst. HTTP-Login (`/auth/login`, `/auth/flow`) existiert in aktuellen HA nicht mehr (404); LLATs sind für den HTTP-Ingress-Endpunkt gesperrt (core#89919) |
+| `HA_URL` + `HA_TOKEN` + `HA_INGRESS_ADDON` | ja* | **Legacy, funktioniert mit aktuellen HA nicht mehr:** Ingress-Weg für Node-RED als HA-Addon. Der Entrypoint holt die Session über die WebSocket-API und baut `NODERED_URL` auf `/api/hassio_ingress/<session>` — der HTTP-Ingress lehnt diese Sessions aber ab (401, core#89919). Stattdessen direktes `NODERED_URL` auf den Backend-Port nutzen (Add-on-Deployment) |
 | `HA_WS_URL` | nein | Separate WS-URL nur für die Session-Erzeugung (z. B. `ws://<ha-ip>:8123` intern), falls der öffentliche Reverse Proxy WS-Upgrades nicht durchreicht. Datenpfad bleibt `HA_URL` |
 | `NODERED_TOKEN` | nein** | Statischer Bearer-Token — dann kein Node-RED-Token-Refresh |
 | `NODERED_USERNAME` / `NODERED_PASSWORD` | nein** | Node-RED `adminAuth`-User; Entrypoint holt/erneuert den Token automatisch |
@@ -70,21 +77,23 @@ Node-RED-Token/Ingress-Session werden über den Back-Proxy pro Request
 injiziert — der MCP-Prozess läuft dauerhaft durch, laufende KI-Sessions und
 ungespeicherte Flow-Änderungen (In-Memory-State) bleiben erhalten.
 
-\* entweder `NODERED_URL` **oder** die `HA_*`-Variablen (Ingress-Weg).
+\* entweder `NODERED_URL` **oder** die `HA_*`-Variablen (Legacy-Ingress-Weg —
+siehe Warnung in der Tabelle oben).
 \*\* Token oder Username+Passwort — oder keines von beidem, wenn Node-RED kein
 `adminAuth` hat (wird zur Laufzeit erkannt, dann startet der Server ohne Token).
 
-**Beispiel Ingress-Weg (Node-RED-Addon mit Ingress, kein Port-Mapping nötig):**
+**Empfohlen für Node-RED als HA-Add-on: direktes `NODERED_URL` auf den Backend-Port**
+(Add-on-Deployment, siehe `nodered-mcp/README.md`):
 
 ```bash
 docker run --rm -p 8000:8000 \
-  -e HA_URL=http://<ha-ip>:8123 \
-  -e HA_USERNAME=<ha-user> -e HA_PASSWORD=<ha-pass> \
-  -e HA_INGRESS_ADDON=a0d7b954_nodered \
+  -e NODERED_URL=http://127.0.0.1:46836 \
+  -e MCP_AUTH_TOKEN=<mindestens-16-zeichen> \
   nodered-mcp:local
 ```
 
-Manueller Session-Test (Login-Flow — ein LLAT bekommt 401, siehe core#89919; zuerst `POST /auth/login` + `POST /auth/token` für einen access_token): `curl -s -X POST http://<ha-ip>:8123/api/hassio/ingress/session \
+Manueller Ingress-Session-Test (nur zur Diagnose; funktioniert mit aktuellen HA
+nicht, siehe oben): `curl -s -X POST http://<ha-ip>:8123/api/hassio/ingress/session \
   -H "Authorization: Bearer <access_token>" -H "Content-Type: application/json" \
   -d '{"addon":"a0d7b954_nodered"}'` → `data.session`, dann
 `http://<ha-ip>:8123/api/hassio_ingress/<session>/flows` aufrufen.

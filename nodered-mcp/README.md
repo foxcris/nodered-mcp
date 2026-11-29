@@ -8,9 +8,12 @@ HA-Auth** (programmatisch seit HA 2023.3.3/2026.x nicht mehr möglich).
 
 ## Installation
 
-1. Repo auf den HA-Host bringen (Samba-Share `addons` oder git clone).
-2. HA: *Settings → Add-ons → Add-on Store → ⋮ → Repositories* → lokales Repo hinzufügen.
-3. Add-on **nodered-mcp** installieren, Optionen konfigurieren, starten.
+1. HA: *Settings → Add-ons → Add-on Store → ⋮ → Repositories* →
+   `https://github.com/foxcris/nodered-mcp` hinzufügen. (Voraussetzung: `repository.yaml`
+   im Repo-Root — ohne diese Datei meldet der Supervisor „not a valid app repository".)
+2. Add-on **nodered-mcp** aus dem Store installieren, Optionen konfigurieren, starten.
+3. Vibe-Client: `url = "http://<ha-host>:8000/mcp"` mit `auth.api_key_env = "MCP_NODERED_TOKEN"`
+   (Wert = `mcp_auth_token` des Add-ons).
 
 ## Konfiguration (GUI-Optionen)
 
@@ -30,9 +33,6 @@ HA-Auth** (programmatisch seit HA 2023.3.3/2026.x nicht mehr möglich).
 - **Nur LAN:** Port lauscht auf dem HA-Host im LAN; **kein Port-Forwarding** nach außen
   einrichten. Wer von außen dran will, hängt einen authentifizierten Reverse Proxy davor.
 - **Node-RED selbst** hängt nur an `127.0.0.1:46836` (nicht exponiert).
-- Vibe-Client (LAN): `url = "http://<ha-host>:8000/mcp"`, `auth.api_key_env = "MCP_NODERED_TOKEN"`
-  (Wert = `mcp_auth_token`).
-
 ## Updates
 
 Das Add-on-Image baut `FROM ghcr.io/foxcris/nodered-mcp:latest` (CI baut bei Push auf
