@@ -135,9 +135,10 @@ jobs:
           git commit -m "run status $(date -u +%FT%TZ)" || true
           git push --force origin ci/trivy-report
 
-  # Erhoeht nach erfolgreichem Image-Build die version im Add-on (nodered-mcp/config.yaml),
-  # damit der Supervisor in Home Assistant das Update anbietet. Der Commit enthaelt
-  # [ci skip] und loest damit keinen neuen Workflow-Lauf aus.
+  # Erhoeht nach erfolgreichem Image-Build die version im Add-on (nodered-mcp/config.yaml)
+  # und traegt den neuen Eintrag ins CHANGELOG.md ein (Commits seit dem letzten Bump),
+  # damit der Supervisor in Home Assistant beim Update das neue Changelog anzeigt.
+  # Der Commit enthaelt [ci skip] und loest damit keinen neuen Workflow-Lauf aus.
   bump-addon-version:
     needs: build
     if: github.ref == 'refs/heads/main'
@@ -147,7 +148,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Add-on-Version bumpen und pushen
+      - name: Add-on-Version bumpen, CHANGELOG aktualisieren, pushen
         run: |
           FILE=nodered-mcp/config.yaml
           VER=$(sed -n 's/^version: *"\?\([0-9][0-9.]*\)"\?/\1/p' "$FILE" | head -1)
@@ -155,8 +156,31 @@ jobs:
           NEW=$(echo "$VER" | awk -F. '{print $1"."$2"."($3+1)}')
           sed -i "s/^version: .*/version: \"$NEW\"/" "$FILE"
           echo "addon version: $VER -> $NEW"
+          # CHANGELOG: neuer Eintrag oben, mit den Commit-Subjects seit dem letzten Bump
+          python3 - "$NEW" <<'PY'
+          import sys, subprocess, datetime
+          new = sys.argv[1]
+          ch = 'nodered-mcp/CHANGELOG.md'
+          last = subprocess.run(['git', 'log', '--format=%H', '--grep=chore(addon): Version auf', '-1'],
+                                capture_output=True, text=True).stdout.strip()
+          rng = f'{last}..HEAD' if last else 'HEAD'
+          commits = [l for l in subprocess.run(['git', 'log', '--format=%s', rng],
+                                               capture_output=True, text=True).stdout.splitlines()
+                     if not l.startswith('chore(addon): Version auf')]
+          if commits:
+              lines = '\n'.join(f'- {c}' for c in commits)
+          else:
+              lines = '- Automatischer Versions-Bump nach erfolgreichem CI-Build (Image gebaut, Trivy-Scan bestanden).'
+          entry = f'## {new} ({datetime.date.today().isoformat()})\n\n{lines}\n\n'
+          text = open(ch).read()
+          head, sep, rest = text.partition('\n## ')
+          if not sep:
+              raise SystemExit('CHANGELOG: kein Versions-Eintrag gefunden')
+          open(ch, 'w').write(head + '\n' + entry + sep + rest)
+          print(f'changelog: eintrag fuer {new} ergaenzt')
+          PY
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add "$FILE"
-          git commit -m "chore(addon): Version auf $NEW erhoeht [ci skip]"
+          git add "$FILE" nodered-mcp/CHANGELOG.md
+          git commit -m "chore(addon): Version auf $NEW erhoeht + CHANGELOG [ci skip]"
           git push
