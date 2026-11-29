@@ -10,6 +10,8 @@ if [ -z "$TOKEN" ] || [ "${#TOKEN}" -lt 16 ]; then
     exit 1
 fi
 
+echo "[run.sh] nodered_url=$NODERED_URL front_port=$FRONT_PORT child_port=${CHILD_PORT:-18888} mcp_auth_token gesetzt (${#TOKEN} Zeichen)" >&2
+
 export NODERED_URL
 export FRONT_PORT
 export CHILD_PORT="${CHILD_PORT:-18888}"

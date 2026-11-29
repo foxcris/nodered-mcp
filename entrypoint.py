@@ -23,6 +23,7 @@ import os
 import signal
 import subprocess
 import sys
+import traceback
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,39 +49,82 @@ def authorized(headers) -> bool:
     )
 
 
-def forward(handler, target_base: str) -> None:
-    """Request unverändert an target_base weiterleiten und Antwort zurückspielen."""
-    length = int(handler.headers.get("Content-Length") or 0)
-    body = handler.rfile.read(length) if length else None
-    req = urllib.request.Request(
-        target_base + handler.path,
-        data=body,
-        headers={"Content-Type": handler.headers.get("Content-Type", "application/json")},
-        method=handler.command,
-    )
-    try:
-        resp = urllib.request.urlopen(req, timeout=120)
-    except urllib.error.HTTPError as exc:
-        resp = exc
-    data = resp.read()
-    handler.send_response(getattr(resp, "status", None) or resp.code)
-    handler.send_header("Content-Type", resp.headers.get("Content-Type", "application/json"))
-    handler.send_header("Content-Length", str(len(data)))
+def _send_json(handler, status: int, payload: dict) -> None:
+    body = json.dumps(payload).encode()
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(body)))
     handler.end_headers()
-    handler.wfile.write(data)
+    handler.wfile.write(body)
+
+
+def forward(handler, target_base: str) -> None:
+    """Request unverändert an target_base weiterleiten und Antwort zurückspielen.
+
+    Laufzeitfehler (Node-RED nicht erreichbar, Timeout, kaputte Antwort) werden
+    geloggt und als 502/500 an den Client gemeldet — nie als nackter Traceback.
+    """
+    method, path = handler.command, handler.path
+    client = handler.client_address[0] if handler.client_address else "?"
+    try:
+        length = int(handler.headers.get("Content-Length") or 0)
+        body = handler.rfile.read(length) if length else None
+        req = urllib.request.Request(
+            target_base + path,
+            data=body,
+            headers={"Content-Type": handler.headers.get("Content-Type", "application/json")},
+            method=method,
+        )
+        try:
+            resp = urllib.request.urlopen(req, timeout=120)
+        except urllib.error.HTTPError as exc:
+            resp = exc  # HTTP-Fehler (401/404/...) sind reguläre Antworten
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            log(f"502 {method} {path} von {client}: Upstream {target_base} nicht erreichbar: "
+                f"{type(exc).__name__}: {exc}")
+            _send_json(handler, 502, {
+                "error": "bad gateway",
+                "detail": f"{type(exc).__name__}: {exc}",
+                "target": target_base,
+                "method": method,
+                "path": path,
+            })
+            return
+        data = resp.read()
+        status = getattr(resp, "status", None) or resp.code
+        handler.send_response(status)
+        handler.send_header("Content-Type", resp.headers.get("Content-Type", "application/json"))
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+        if status >= 400:
+            log(f"Upstream-Antwort {status} für {method} {path} von {client} "
+                f"(Ziel {target_base}{path})")
+    except Exception as exc:  # noqa: BLE001 — Handler darf nie crashen
+        log(f"500 {method} {path} von {client}: {type(exc).__name__}: {exc}\n"
+            f"{traceback.format_exc()}")
+        try:
+            _send_json(handler, 500, {
+                "error": "internal proxy error",
+                "detail": f"{type(exc).__name__}: {exc}",
+                "target": target_base,
+                "method": method,
+                "path": path,
+            })
+        except OSError:
+            pass  # Client ist schon weg
 
 
 class FrontHandler(BaseHTTPRequestHandler):
     """Exposed MCP-Endpunkt: prüft MCP_AUTH_TOKEN, leitet an den Child weiter."""
 
     def _handle(self) -> None:
+        client = self.client_address[0] if self.client_address else "?"
         if not authorized(self.headers):
-            body = json.dumps({"error": "unauthorized"}).encode()
-            self.send_response(401)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            log(f"401 {self.command} {self.path} von {client}: "
+                f"Authorization='{self.headers.get('Authorization', '')[:12]}...' "
+                f"(erwartet Bearer auf MCP_AUTH_TOKEN)")
+            _send_json(self, 401, {"error": "unauthorized"})
             return
         forward(self, f"http://127.0.0.1:{CHILD_PORT}")
 
@@ -106,7 +150,11 @@ def child_env() -> dict:
 
 def start_child() -> None:
     global _child
-    _child = subprocess.Popen(["nodered-mcp"], env=child_env())
+    try:
+        _child = subprocess.Popen(["nodered-mcp"], env=child_env())
+    except OSError as exc:
+        sys.exit(f"Fehler: nodered-mcp nicht startbar ({type(exc).__name__}: {exc}). "
+                 f"Env: NODERED_URL={NODERED_URL!r}, CHILD_PORT={CHILD_PORT}")
     log(f"nodered-mcp gestartet (pid={_child.pid}, NODERED_URL={NODERED_URL}, "
         f"127.0.0.1:{CHILD_PORT})")
 
@@ -131,7 +179,11 @@ def main() -> None:
     else:
         log("MCP-Client-Auth aktiv (Bearer MCP_AUTH_TOKEN am Front-Proxy)")
 
-    front = ThreadingHTTPServer(("0.0.0.0", FRONT_PORT), FrontHandler)
+    try:
+        front = ThreadingHTTPServer(("0.0.0.0", FRONT_PORT), FrontHandler)
+    except OSError as exc:
+        sys.exit(f"Fehler: Front-Proxy kann Port {FRONT_PORT} nicht binden "
+                 f"({type(exc).__name__}: {exc}) — ist der Port schon belegt?")
     log(f"Front-Proxy (MCP+Auth) auf :{FRONT_PORT} -> Child 127.0.0.1:{CHILD_PORT}")
     start_child()
 
@@ -146,8 +198,13 @@ def main() -> None:
     import threading
     threading.Thread(target=front.serve_forever, daemon=True).start()
 
-    rc = _child.wait()
-    log(f"nodered-mcp beendet (rc={rc})")
+    try:
+        rc = _child.wait()
+    except OSError as exc:
+        log(f"Fehler beim Warten auf nodered-mcp: {type(exc).__name__}: {exc}")
+        rc = -1
+    log(f"nodered-mcp beendet (rc={rc}, NODERED_URL={NODERED_URL}, "
+        f"CHILD_PORT={CHILD_PORT}) — Entrypoint stoppt ebenfalls")
     sys.exit(rc)
 
 

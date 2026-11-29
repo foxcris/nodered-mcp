@@ -55,3 +55,65 @@ def test_main_guard_exits_without_nodered_url(monkeypatch):
     monkeypatch.setattr(entrypoint, "NODERED_URL", "")
     with pytest.raises(SystemExit):
         entrypoint.main()
+
+
+class FakeHandler:
+    """Minimaler Handler-Ersatz für forward(): zeichnet Status/Body auf."""
+
+    def __init__(self):
+        self.command = "POST"
+        self.path = "/mcp"
+        self.client_address = ("10.0.0.9", 5555)
+        self.headers = {"Content-Length": "0", "Content-Type": "application/json"}
+        self.rfile = open(os.devnull, "rb")
+        self.status = None
+        self.body = b""
+
+    class _W:
+        def __init__(self, outer): self.outer = outer
+        def write(self, data): self.outer.body += data
+
+    @property
+    def wfile(self):
+        return FakeHandler._W(self)
+
+    def send_response(self, status):
+        self.status = status
+
+    def send_header(self, *a):
+        pass
+
+    def end_headers(self):
+        pass
+
+
+def test_forward_502_on_upstream_unreachable(monkeypatch, caplog):
+    import urllib.error
+
+    def boom(req, timeout=None):
+        raise urllib.error.URLError("Connection refused")
+
+    monkeypatch.setattr(entrypoint.urllib.request, "urlopen", boom)
+    h = FakeHandler()
+    with caplog.at_level("INFO"):
+        entrypoint.forward(h, "http://127.0.0.1:18888")
+    assert h.status == 502
+    assert b"bad gateway" in h.body
+    assert b"Connection refused" in h.body
+    assert "10.0.0.9" in caplog.text and "/mcp" in caplog.text
+
+
+def test_forward_passes_http_error_through(monkeypatch):
+    import urllib.error
+    import io
+    from email.message import Message
+
+    def fake_401(req, timeout=None):
+        raise urllib.error.HTTPError(
+            req.full_url, 401, "Unauthorized", hdrs=Message(), fp=io.BytesIO(b'{"error":"x"}'))
+
+    monkeypatch.setattr(entrypoint.urllib.request, "urlopen", fake_401)
+    h = FakeHandler()
+    entrypoint.forward(h, "http://127.0.0.1:18888")
+    assert h.status == 401
+    assert h.body == b'{"error":"x"}'
