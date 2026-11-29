@@ -174,6 +174,9 @@ def _forward_to(target_base: str, inject_token: bool, handler) -> None:
         with _lock:
             base = _state["base"].rstrip("/")
             token = _state["token"]
+            # Ingress-Modus: HA-Ingress verlangt neben der Session den HA-Bearer
+            if not NODERED_URL and not token:
+                token = HA_TOKEN
     else:
         base = target_base
         token = ""
