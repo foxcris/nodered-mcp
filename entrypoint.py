@@ -106,7 +106,7 @@ def fetch_ingress_session() -> str:
         ws.send(json.dumps({
             "id": 1,
             "type": "supervisor/ingress/session",
-            "addon": HA_INGRESS_ADDON,
+            "slug": HA_INGRESS_ADDON,
         }))
         while True:
             msg = json.loads(ws.recv())
