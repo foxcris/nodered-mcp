@@ -114,7 +114,7 @@ class FakeHandler:
         pass
 
 
-def test_forward_502_on_upstream_unreachable(monkeypatch, caplog):
+def test_forward_502_on_upstream_unreachable(monkeypatch, capsys):
     import urllib.error
 
     def boom(req, timeout=None):
@@ -122,12 +122,13 @@ def test_forward_502_on_upstream_unreachable(monkeypatch, caplog):
 
     monkeypatch.setattr(entrypoint.urllib.request, "urlopen", boom)
     h = FakeHandler()
-    with caplog.at_level("INFO"):
-        entrypoint.forward(h, "http://127.0.0.1:18888")
+    entrypoint.forward(h, "http://127.0.0.1:18888")
     assert h.status == 502
     assert b"bad gateway" in h.body
     assert b"Connection refused" in h.body
-    assert "10.0.0.9" in caplog.text and "/mcp" in caplog.text
+    # log() schreibt auf stdout
+    out = capsys.readouterr().out
+    assert "502" in out and "10.0.0.9" in out and "/mcp" in out
 
 
 def test_forward_passes_http_error_through(monkeypatch):

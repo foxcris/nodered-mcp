@@ -2,9 +2,9 @@ name: build-image
 
 # Baut das nodered-mcp-Image (ljmerza/nodered-mcp via PyPI), scannt es mit
 # Trivy (CRITICAL/HIGH = fail) und pusht nach ghcr.io/<repo-owner>/nodered-mcp.
-# Laufend woechentlich (Mo 04:00 UTC) + bei Push auf Dockerfile/requirements.
-# Im ansible-setup-Repo aktualisisert watchtower auf home2 den Container
-# automatisch per Digest (label com.centurylinklabs.watchtower.enable).
+# Laufend woechentlich (Mo 04:00 UTC) + bei Push auf relevante Pfade.
+# Der Job bump-addon-version erhoeht danach die version in nodered-mcp/config.yaml,
+# damit Home Assistant das Add-on-Update anbietet ([ci skip] verhindert Re-Trigger).
 #
 # Debugging ohne Log-Zugriff: bei Fail wird auf den Branch ci/trivy-report
 # gepusht: trivy-image-report.json (Trivy-Findings) + run-status.json
@@ -23,6 +23,7 @@ on:
       - "requirements.txt"
       - "requirements-dev.txt"
       - "tests/"
+      - "nodered-mcp/"
       - ".github/workflows/build-mcp-nodered.yml"
       - ".trivyignore"
 
@@ -133,3 +134,29 @@ jobs:
           git add run-status.json trivy-image-report.json trivy-fs-report.json 2>/dev/null || git add run-status.json trivy-image-report.json
           git commit -m "run status $(date -u +%FT%TZ)" || true
           git push --force origin ci/trivy-report
+
+  # Erhoeht nach erfolgreichem Image-Build die version im Add-on (nodered-mcp/config.yaml),
+  # damit der Supervisor in Home Assistant das Update anbietet. Der Commit enthaelt
+  # [ci skip] und loest damit keinen neuen Workflow-Lauf aus.
+  bump-addon-version:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Add-on-Version bumpen und pushen
+        run: |
+          FILE=nodered-mcp/config.yaml
+          VER=$(sed -n 's/^version: *"\?\([0-9][0-9.]*\)"\?/\1/p' "$FILE" | head -1)
+          if [ -z "$VER" ]; then echo "keine version in $FILE gefunden"; exit 1; fi
+          NEW=$(echo "$VER" | awk -F. '{print $1"."$2"."($3+1)}')
+          sed -i "s/^version: .*/version: \"$NEW\"/" "$FILE"
+          echo "addon version: $VER -> $NEW"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "$FILE"
+          git commit -m "chore(addon): Version auf $NEW erhoeht [ci skip]"
+          git push
