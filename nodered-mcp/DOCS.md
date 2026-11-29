@@ -20,23 +20,43 @@ KI-Clients (z. B. Mistral Vibe) das Lesen, Ändern und Deployen von Node-RED-Flo
 | `mcp_auth_token` | *(leer, Pflicht)* | Bearer-Token für MCP-Clients. Muss mindestens 16 Zeichen lang sein — ohne gültiges Token startet das Add-on nicht. |
 | `nodered_url` | `http://127.0.0.1:46836` | Base-URL der Node-RED Admin API. Default ist der Backend-Port des Node-RED-Add-ons auf dem gleichen Host. |
 | `front_port` | `8000` | Port, auf dem der MCP-Endpunkt auf dem HA-Host lauscht (Host-Netzwerk). |
+| `ssl` | `true` | MCP-Endpunkt per **HTTPS** ausliefern. |
+| `certfile` | `fullchain.pem` | Eigenes Zertifikat aus dem HA-ssl-Ordner (`/ssl`). Nur wirksam, wenn `ssl` an und beide Dateien existieren. |
+| `keyfile` | `privkey.pem` | Privater Schlüssel zu `certfile` aus `/ssl`. |
+
+### TLS / Zertifikate
+
+- `ssl: true` (Default): Der Endpunkt ist `https://<ha-host>:8000/mcp`.
+- Liegen `/ssl/<certfile>` und `/ssl/<keyfile>` (z. B. eigene CA oder Let's
+  Encrypt über den HA-ssl-Ordner, erreichbar via Samba-Share `ssl`), werden diese
+  verwendet.
+- Sonst erzeugt das Add-on beim ersten Start ein **self-signed Zertifikat**
+  (`/data/ssl/cert.pem`, Key `/data/ssl/key.pem`, 10 Jahre gültig, SAN:
+  `localhost`, `127.0.0.1` + Host-IPs) und belässt es persistent in `/data`.
+- `ssl: false` schaltet auf plain HTTP um.
+- Clients mit self-signed Zertifikat müssen die TLS-Verifizierung überspringen
+  (z. B. `verify=false` / „insecure skip verify").
 
 ## MCP-Client einrichten (Beispiel: Mistral Vibe)
 
 ```toml
 [[mcp_servers]]
 name = "nodered"
-url = "http://<ha-host>:8000/mcp"
+url = "https://<ha-host>:8000/mcp"   # mit ssl=false: http://...
 [ mcp_servers.auth]
 type = "api_key"
 api_key_env = "MCP_NODERED_TOKEN"   # Wert = mcp_auth_token des Add-ons
 ```
 
-Test auf dem HA-Host:
+Bei self-signed Zertifikat muss der Client die TLS-Prüfung überspringen
+(„insecure"/verify=false), oder du hinterlegst eigene Zertifikate in `/ssl`
+(siehe Optionen).
+
+Test auf dem HA-Host (bei self-signed mit `-k`):
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/mcp          # -> 401
-curl -s -X POST http://127.0.0.1:8000/mcp \
+curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8000/mcp        # -> 401
+curl -sk -X POST https://127.0.0.1:8000/mcp \
   -H "Authorization: Bearer $MCP_NODERED_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}'
@@ -45,8 +65,8 @@ curl -s -X POST http://127.0.0.1:8000/mcp \
 ## Architektur
 
 ```
-MCP-Client → Front-Proxy :front_port (prüft Bearer-Token, 401 sonst)
-           → nodered-mcp 127.0.0.1:18888 (loopback only)
+MCP-Client → Front-Proxy :front_port (HTTPS wenn ssl an, prüft Bearer-Token, 401 sonst)
+           → nodered-mcp 127.0.0.1:18888 (loopback only, plain HTTP)
            → nodered_url (Node-RED Admin API)
 ```
 

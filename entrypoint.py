@@ -15,12 +15,15 @@ Umgebungsvariablen:
 - MCP_AUTH_TOKEN (Pflicht im Add-on) Bearer-Token für MCP-Clients; leer = Endpunkt offen (nur lokales Testing)
 - FRONT_PORT    (Default 8000) Port des MCP-Endpunkts
 - CHILD_PORT    (Default 18888) loopback-Port des MCP-Prozesses
+- FRONT_SSL_CERT / FRONT_SSL_KEY (optional) TLS-Zertifikat + Key für den
+  Front-Proxy; gesetzt -> Endpunkt ist HTTPS, sonst plain HTTP
 """
 
 import hmac
 import json
 import os
 import signal
+import ssl
 import subprocess
 import sys
 import traceback
@@ -32,6 +35,8 @@ NODERED_URL = os.environ.get("NODERED_URL", "").rstrip("/")
 MCP_AUTH_TOKEN = os.environ.get("MCP_AUTH_TOKEN", "")
 FRONT_PORT = int(os.environ.get("FRONT_PORT", "8000"))
 CHILD_PORT = int(os.environ.get("CHILD_PORT", "18888"))
+FRONT_SSL_CERT = os.environ.get("FRONT_SSL_CERT", "")
+FRONT_SSL_KEY = os.environ.get("FRONT_SSL_KEY", "")
 
 _child: subprocess.Popen | None = None
 
@@ -115,6 +120,32 @@ def forward(handler, target_base: str) -> None:
             pass  # Client ist schon weg
 
 
+class FrontServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer mit ruhigem, geloggtem handle_error (z. B. TLS-Handshake-Fehler)."""
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ssl.SSLError, ConnectionResetError, BrokenPipeError)):
+            log(f"Verbindungsfehler von {client_address}: {type(exc).__name__}: {exc}")
+        else:
+            log(f"Fehler bei Request von {client_address}: {type(exc).__name__}: {exc}\n"
+                f"{traceback.format_exc()}")
+
+
+def make_ssl_context() -> ssl.SSLContext | None:
+    """TLS-Kontext aus FRONT_SSL_CERT/FRONT_SSL_KEY; None = plain HTTP."""
+    if not (FRONT_SSL_CERT and FRONT_SSL_KEY):
+        return None
+    try:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(FRONT_SSL_CERT, FRONT_SSL_KEY)
+    except (OSError, ssl.SSLError) as exc:
+        sys.exit(f"Fehler: TLS-Zertifikat nicht ladbar (cert={FRONT_SSL_CERT}, "
+                 f"key={FRONT_SSL_KEY}): {type(exc).__name__}: {exc}")
+    log(f"TLS aktiv: cert={FRONT_SSL_CERT} key={FRONT_SSL_KEY}")
+    return context
+
+
 class FrontHandler(BaseHTTPRequestHandler):
     """Exposed MCP-Endpunkt: prüft MCP_AUTH_TOKEN, leitet an den Child weiter."""
 
@@ -180,11 +211,16 @@ def main() -> None:
         log("MCP-Client-Auth aktiv (Bearer MCP_AUTH_TOKEN am Front-Proxy)")
 
     try:
-        front = ThreadingHTTPServer(("0.0.0.0", FRONT_PORT), FrontHandler)
+        front = FrontServer(("0.0.0.0", FRONT_PORT), FrontHandler)
     except OSError as exc:
         sys.exit(f"Fehler: Front-Proxy kann Port {FRONT_PORT} nicht binden "
                  f"({type(exc).__name__}: {exc}) — ist der Port schon belegt?")
-    log(f"Front-Proxy (MCP+Auth) auf :{FRONT_PORT} -> Child 127.0.0.1:{CHILD_PORT}")
+    context = make_ssl_context()
+    if context:
+        front.socket = context.wrap_socket(front.socket, server_side=True)
+    scheme = "https" if context else "http"
+    log(f"Front-Proxy (MCP+Auth) auf {scheme}://0.0.0.0:{FRONT_PORT} -> "
+        f"Child 127.0.0.1:{CHILD_PORT}")
     start_child()
 
     def handle_signal(signum, _frame):

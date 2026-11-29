@@ -4,17 +4,48 @@ set -euo pipefail
 TOKEN=$(jq -r '.mcp_auth_token // ""' /data/options.json)
 NODERED_URL=$(jq -r '.nodered_url // "http://127.0.0.1:46836"' /data/options.json)
 FRONT_PORT=$(jq -r '.front_port // 8000' /data/options.json)
+SSL=$(jq -r '.ssl // true' /data/options.json)
+CERTFILE=$(jq -r '.certfile // "fullchain.pem"' /data/options.json)
+KEYFILE=$(jq -r '.keyfile // "privkey.pem"' /data/options.json)
 
 if [ -z "$TOKEN" ] || [ "${#TOKEN}" -lt 16 ]; then
     echo "FEHLER: Option mcp_auth_token fehlt oder < 16 Zeichen — Add-on startet nicht ohne Auth-Token." >&2
     exit 1
 fi
 
-echo "[run.sh] nodered_url=$NODERED_URL front_port=$FRONT_PORT child_port=${CHILD_PORT:-18888} mcp_auth_token gesetzt (${#TOKEN} Zeichen)" >&2
+echo "[run.sh] nodered_url=$NODERED_URL front_port=$FRONT_PORT ssl=$SSL child_port=${CHILD_PORT:-18888} mcp_auth_token gesetzt (${#TOKEN} Zeichen)" >&2
 
 export NODERED_URL
 export FRONT_PORT
 export CHILD_PORT="${CHILD_PORT:-18888}"
 export MCP_AUTH_TOKEN="$TOKEN"
+
+# TLS: eigene Zertifikate aus /ssl (Mount des HA-ssl-Ordners), sonst self-signed
+# (persistent in /data/ssl, bleibt dadurch über Restarts erhalten)
+if [ "$SSL" = "true" ]; then
+    if [ -f "/ssl/$CERTFILE" ] && [ -f "/ssl/$KEYFILE" ]; then
+        export FRONT_SSL_CERT="/ssl/$CERTFILE"
+        export FRONT_SSL_KEY="/ssl/$KEYFILE"
+        echo "[run.sh] TLS mit eigenen Zertifikaten: $FRONT_SSL_CERT / $FRONT_SSL_KEY" >&2
+    else
+        mkdir -p /data/ssl
+        chmod 700 /data/ssl
+        if [ ! -s /data/ssl/cert.pem ] || [ ! -s /data/ssl/key.pem ]; then
+            SAN="DNS:localhost,IP:127.0.0.1$(hostname -i 2>/dev/null | awk '{for(i=1;i<=NF;i++) printf ",IP:%s",$i}')"
+            if ! openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+                    -keyout /data/ssl/key.pem -out /data/ssl/cert.pem \
+                    -subj "/CN=nodered-mcp" -addext "subjectAltName=$SAN" 2>/dev/null; then
+                echo "[run.sh] FEHLER: self-signed Zertifikat konnte nicht erzeugt werden (openssl fehlt oder SAN-Fehler: $SAN)" >&2
+                exit 1
+            fi
+            chmod 600 /data/ssl/key.pem
+            echo "[run.sh] self-signed Zertifikat neu erzeugt: /data/ssl/cert.pem (SAN: $SAN)" >&2
+        else
+            echo "[run.sh] TLS mit self-signed Zertifikat aus /data/ssl/cert.pem" >&2
+        fi
+        export FRONT_SSL_CERT=/data/ssl/cert.pem
+        export FRONT_SSL_KEY=/data/ssl/key.pem
+    fi
+fi
 
 exec python3 /app/entrypoint.py

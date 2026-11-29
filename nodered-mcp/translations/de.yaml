@@ -8,3 +8,12 @@ configuration:
   front_port:
     name: "MCP-Port (Host-Netzwerk)"
     description: "Port, auf dem der MCP-Endpunkt auf dem Home-Assistant-Host lauscht (Host-Netzwerk). Nur LAN — nicht nach außen weiterleiten."
+  ssl:
+    name: "TLS (HTTPS)"
+    description: "MCP-Endpunkt per HTTPS ausliefern. Default: an, mit selbstsigniertem Zertifikat in /data/ssl."
+  certfile:
+    name: "Zertifikatsdatei"
+    description: "Eigenes Zertifikat, wird im HA-ssl-Ordner (/ssl) gesucht. Nur wirksam bei ssl=an und wenn beide Dateien existieren; sonst wird ein self-signed Zertifikat erzeugt."
+  keyfile:
+    name: "Schlüsseldatei"
+    description: "Privater Schlüssel passend zu certfile, wird in /ssl gesucht."

@@ -57,6 +57,33 @@ def test_main_guard_exits_without_nodered_url(monkeypatch):
         entrypoint.main()
 
 
+def test_ssl_context_none_without_env(monkeypatch):
+    monkeypatch.setattr(entrypoint, "FRONT_SSL_CERT", "")
+    monkeypatch.setattr(entrypoint, "FRONT_SSL_KEY", "")
+    assert entrypoint.make_ssl_context() is None
+
+
+def test_ssl_context_bad_cert_exits_with_message(monkeypatch):
+    monkeypatch.setattr(entrypoint, "FRONT_SSL_CERT", "/nonexistent/cert.pem")
+    monkeypatch.setattr(entrypoint, "FRONT_SSL_KEY", "/nonexistent/key.pem")
+    with pytest.raises(SystemExit, match="TLS-Zertifikat nicht ladbar"):
+        entrypoint.make_ssl_context()
+
+
+def test_ssl_context_self_signed_roundtrip(tmp_path, monkeypatch):
+    import subprocess
+    cert = tmp_path / "cert.pem"
+    key = tmp_path / "key.pem"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+         "-keyout", str(key), "-out", str(cert), "-subj", "/CN=test"],
+        check=True, capture_output=True)
+    monkeypatch.setattr(entrypoint, "FRONT_SSL_CERT", str(cert))
+    monkeypatch.setattr(entrypoint, "FRONT_SSL_KEY", str(key))
+    context = entrypoint.make_ssl_context()
+    assert context is not None
+
+
 class FakeHandler:
     """Minimaler Handler-Ersatz für forward(): zeichnet Status/Body auf."""
 

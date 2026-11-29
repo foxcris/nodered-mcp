@@ -45,6 +45,7 @@ docker run --rm -p 8000:8000 \
 | `MCP_AUTH_TOKEN` | ja (Add-on erzwingt ≥ 16 Zeichen) | Bearer-Token für MCP-Clients. Der Front-Proxy prüft `Authorization: Bearer $MCP_AUTH_TOKEN` bei jedem Request und antwortet sonst `401`. Leer = Endpunkt offen (nur lokales Testing) |
 | `FRONT_PORT` | nein | Port des MCP-Endpunkts (exposed), Default `8000` |
 | `CHILD_PORT` | nein | Loopback-Port des MCP-Prozesses, Default `18888` |
+| `FRONT_SSL_CERT` / `FRONT_SSL_KEY` | nein | TLS-Zertifikat + Key für den Front-Proxy; gesetzt → Endpunkt ist HTTPS (im Add-on: self-signed Default oder eigene Zertifikate aus `/ssl`), sonst plain HTTP |
 
 ## Security / Trivy-Gate
 

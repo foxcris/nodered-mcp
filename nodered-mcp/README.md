@@ -13,5 +13,5 @@ HA-Core-/Supervisor-API, nur im LAN erreichbar.
 Client-Einrichtung, Architektur).
 
 Schnellstart: Add-on installieren → Option `mcp_auth_token` setzen → starten →
-MCP-Client mit `http://<ha-host>:8000/mcp` und `Authorization: Bearer <mcp_auth_token>`
-verbinden.
+MCP-Client mit `https://<ha-host>:8000/mcp` (self-signed: TLS-Prüfung überspringen)
+und `Authorization: Bearer <mcp_auth_token>` verbinden.

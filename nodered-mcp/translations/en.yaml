@@ -8,3 +8,12 @@ configuration:
   front_port:
     name: "MCP port (host network)"
     description: "Port the MCP endpoint listens on on the Home Assistant host (host network). LAN only — do not forward externally."
+  ssl:
+    name: "TLS (HTTPS)"
+    description: "Serve the MCP endpoint over HTTPS. Default: on, with a self-signed certificate generated into /data/ssl."
+  certfile:
+    name: "Certificate file"
+    description: "Your own certificate, looked up in the HA ssl folder (/ssl). Only used when ssl is on and both files exist; otherwise a self-signed certificate is generated."
+  keyfile:
+    name: "Private key file"
+    description: "Private key matching certfile, looked up in /ssl."

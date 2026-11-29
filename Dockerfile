@@ -4,6 +4,7 @@ FROM python:3.12-slim
 # auf CRITICAL/HIGH in den Debian-Paketen des slim-Images)
 RUN apt-get update \
  && apt-get upgrade -y \
+ && apt-get install -y --no-install-recommends openssl \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -2,6 +2,14 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/). Neueste Version oben.
 
+## 1.3.0
+
+- HTTPS für den MCP-Endpunkt: Option `ssl` (Default an). Eigene Zertifikate aus
+  `/ssl` (`certfile`/`keyfile`, Default `fullchain.pem`/`privkey.pem`), sonst wird
+  beim ersten Start ein self-signed Zertifikat persistent in `/data/ssl` erzeugt
+  (SAN: localhost, 127.0.0.1, Host-IPs). `ssl: false` = plain HTTP.
+- openssl-CLI im Image ergänzt (für die Self-Signed-Erzeugung).
+
 ## 1.2.0
 
 - Entrypoint verschlankt: nur noch Front-Proxy (Bearer-Prüfung) vor dem
