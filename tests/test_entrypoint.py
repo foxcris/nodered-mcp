@@ -186,7 +186,8 @@ def test_forward_relays_session_headers_both_ways(monkeypatch):
             return b"event: message\ndata: {}\n\n"
 
     def fake(req, timeout=None):
-        seen["req_session"] = req.headers.get("Mcp-Session-Id")
+        # urllib normalisiert Header-Namen via capitalize() -> "Mcp-session-id"
+        seen["req_session"] = req.headers.get("Mcp-session-id")
         return Resp()
 
     monkeypatch.setattr(entrypoint.urllib.request, "urlopen", fake)
