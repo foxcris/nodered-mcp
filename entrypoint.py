@@ -113,7 +113,21 @@ def fetch_ingress_session() -> str:
             if msg.get("id") == 1:
                 if not msg.get("success"):
                     raise RuntimeError(f"supervisor/ingress/session fehlgeschlagen: {msg.get('error')}")
-                return msg["result"]["session"]
+                session = msg["result"]["session"]
+                # Session an den WS-User binden (wie das Frontend), sonst liefert
+                # /api/hassio_ingress/<session>/ 401 (Node-RED-adminAuth greift)
+                ws.send(json.dumps({
+                    "id": 2,
+                    "type": "supervisor/ingress/validate_session",
+                    "session": session,
+                }))
+                while True:
+                    msg = json.loads(ws.recv())
+                    if msg.get("id") == 2:
+                        if not msg.get("success"):
+                            raise RuntimeError(
+                                f"supervisor/ingress/validate_session fehlgeschlagen: {msg.get('error')}")
+                        return session
 
 
 def ingress_base_url(session: str) -> str:
