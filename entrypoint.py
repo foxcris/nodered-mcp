@@ -44,13 +44,9 @@ NODERED_URL = os.environ.get("NODERED_URL", "").rstrip("/")
 HA_URL = os.environ.get("HA_URL", "").rstrip("/")
 HA_TOKEN = os.environ.get("HA_TOKEN", "")
 HA_INGRESS_ADDON = os.environ.get("HA_INGRESS_ADDON", "")
-# HA-Login-Flow (statt LLAT): /api/hassio/ingress/session akzeptiert seit HA Core
-# 2023.3.3 keine Long-Lived Access Tokens mehr (401, home-assistant/core#89919).
-# Mit Username/Passwort holen wir uns einen browser-artigen Access-Token, der
-# Ingress-Sessions erstellen darf, und refreshen ihn vor Ablauf.
-HA_USERNAME = os.environ.get("HA_USERNAME", "")
-HA_PASSWORD = os.environ.get("HA_PASSWORD", "")
-HA_CLIENT_ID = os.environ.get("HA_CLIENT_ID", "http://nodered-mcp.local/")
+# HA_TOKEN (LLAT) wird nur für die WebSocket-Auth bei supervisor/ingress/session
+# genutzt — über /api/websocket sind LLATs als Bearer erlaubt (die HTTP-Route
+# /api/hassio/ingress/session sperrt sie seit Core 2023.3.3, core#89919).
 STATIC_TOKEN = os.environ.get("NODERED_TOKEN", "")
 USERNAME = os.environ.get("NODERED_USERNAME", "")
 PASSWORD = os.environ.get("NODERED_PASSWORD", "")
@@ -62,9 +58,9 @@ FRONT_PORT = int(os.environ.get("FRONT_PORT", "8000"))
 BACK_PORT = int(os.environ.get("BACK_PROXY_PORT", "18801"))
 CHILD_PORT = int(os.environ.get("CHILD_PORT", "18888"))
 
-if not NODERED_URL and not (HA_URL and HA_INGRESS_ADDON and (HA_TOKEN or (HA_USERNAME and HA_PASSWORD))):
+if not NODERED_URL and not (HA_URL and HA_INGRESS_ADDON and HA_TOKEN):
     sys.exit(
-        "Fehler: NODERED_URL oder (HA_URL + HA_INGRESS_ADDON + (HA_TOKEN | HA_USERNAME+HA_PASSWORD)) setzen"
+        "Fehler: NODERED_URL oder (HA_URL + HA_INGRESS_ADDON + HA_TOKEN) setzen"
     )
 
 _lock = threading.Lock()
@@ -78,8 +74,6 @@ def log(msg: str) -> None:
 
 # ---------------------------------------------------------------- Auth-Holen
 
-_ha_token_state = {"access": "", "refresh": "", "expires": 0.0}
-
 def _post_form(path: str, form: dict) -> dict:
     req = urllib.request.Request(
         f"{HA_URL}{path}",
@@ -89,91 +83,37 @@ def _post_form(path: str, form: dict) -> dict:
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.load(resp)
 
-def _post_json(path: str, payload: dict) -> dict:
-    req = urllib.request.Request(
-        f"{HA_URL}{path}",
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return json.load(resp)
-
-def ha_login_flow() -> dict:
-    """Login-Flow (POST /auth/flow) mit Username/Passwort -> Tokens.
-
-    Der Legacy-Endpunkt /auth/login ist in aktuellen HA-Versionen entfernt (404);
-    /auth/flow ist der verbleibende nicht-interaktive Weg. Der resultierende
-    Access-Token ist kein LLAT und darf Ingress-Sessions erstellen (core#89919).
-    """
-    flow = _post_json("/auth/flow", {"client_id": HA_CLIENT_ID, "redirect_uri": HA_CLIENT_ID})
-    flow_id = flow["flow_id"]
-    res = _post_json(f"/auth/flow/{flow_id}", {
-        "client_id": HA_CLIENT_ID,
-        "username": HA_USERNAME,
-        "password": HA_PASSWORD,
-    })
-    code = (res.get("result") or {}).get("auth_code") or res.get("auth_code")
-    if not code:
-        raise RuntimeError(f"Login-Flow lieferte keinen auth_code: {res}")
-    return _post_form("/auth/token", {
-        "grant_type": "authorization_code",
-        "code": code,
-        "client_id": HA_CLIENT_ID,
-    })
-
-def ha_access_token() -> str:
-    """Gültigen HA-Access-Token liefern.
-
-    Primär Login-Flow mit HA_USERNAME/HA_PASSWORD (browser-artiger Token, darf
-    Ingress-Sessions erstellen; LLATs sind dort seit Core 2023.3.3 gesperrt).
-    Fällt auf HA_TOKEN (Refresh-Token-Grant) zurück. Refresht ~5 min vor Ablauf.
-    """
-    now = time.time()
-    with _lock:
-        if _ha_token_state["access"] and now < _ha_token_state["expires"] - 300:
-            return _ha_token_state["access"]
-        if _ha_token_state["refresh"]:
-            try:
-                data = _post_form("/auth/token", {
-                    "grant_type": "refresh_token",
-                    "refresh_token": _ha_token_state["refresh"],
-                    "client_id": HA_CLIENT_ID,
-                })
-                _ha_token_state["access"] = data["access_token"]
-                _ha_token_state["refresh"] = data.get("refresh_token", _ha_token_state["refresh"])
-                _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
-                log("HA-Access-Token via Refresh erneuert")
-                return _ha_token_state["access"]
-            except Exception as exc:
-                log(f"HA-Token-Refresh fehlgeschlagen ({exc}), versuche Login-Flow")
-        if HA_USERNAME and HA_PASSWORD:
-            data = ha_login_flow()
-        elif HA_TOKEN:
-            data = _post_form("/auth/token", {
-                "grant_type": "refresh_token",
-                "refresh_token": HA_TOKEN,
-                "client_id": HA_CLIENT_ID,
-            })
-        else:
-            sys.exit("Fehler: HA_USERNAME+HA_PASSWORD oder HA_TOKEN setzen")
-        _ha_token_state["access"] = data["access_token"]
-        _ha_token_state["refresh"] = data.get("refresh_token", "")
-        _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
-        log("HA-Access-Token via Login-Flow geholt")
-        return _ha_token_state["access"]
-
 def fetch_ingress_session() -> str:
-    """Neue HA-Ingress-Session für das Addon holen (Access-Token als Bearer)."""
-    req = urllib.request.Request(
-        f"{HA_URL}/api/hassio/ingress/session",
-        data=json.dumps({"addon": HA_INGRESS_ADDON}).encode(),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {ha_access_token()}",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return json.load(resp)["data"]["session"]
+    """Neue HA-Ingress-Session für das Addon holen — über die WebSocket-API.
+
+    Der HTTP-Endpunkt /api/hassio/ingress/session akzeptiert seit Core 2023.3.3
+    keine LLATs mehr (401, core#89919), und /auth/login sowie /auth/flow sind in
+    aktuellen HA-Versionen entfernt (404). Über /api/websocket authentifiziert
+    sich der Client mit dem LLAT (als WS-Bearer erlaubt) und ruft den WS-Command
+    supervisor/ingress/session auf.
+    """
+    from websockets.sync.client import connect
+
+    ws_url = HA_URL.replace("https://", "wss://").replace("http://", "ws://") + "/api/websocket"
+    with connect(ws_url, open_timeout=15) as ws:
+        msg = json.loads(ws.recv())
+        if msg.get("type") != "auth_required":
+            raise RuntimeError(f"unerwartete WS-Nachricht: {msg}")
+        ws.send(json.dumps({"type": "auth", "access_token": HA_TOKEN}))
+        msg = json.loads(ws.recv())
+        if msg.get("type") != "auth_ok":
+            raise RuntimeError(f"WS-Auth fehlgeschlagen: {msg}")
+        ws.send(json.dumps({
+            "id": 1,
+            "type": "supervisor/ingress/session",
+            "addon": HA_INGRESS_ADDON,
+        }))
+        while True:
+            msg = json.loads(ws.recv())
+            if msg.get("id") == 1:
+                if not msg.get("success"):
+                    raise RuntimeError(f"supervisor/ingress/session fehlgeschlagen: {msg.get('error')}")
+                return msg["result"]["session"]
 
 
 def ingress_base_url(session: str) -> str:
