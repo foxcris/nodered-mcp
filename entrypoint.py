@@ -63,10 +63,21 @@ def _send_json(handler, status: int, payload: dict) -> None:
     handler.wfile.write(body)
 
 
-def forward(handler, target_base: str) -> None:
-    """Request unverändert an target_base weiterleiten und Antwort zurückspielen.
+# Hop-by-Hop-Header werden nie weitergereicht (RFC 7230)
+HOP_BY_HOP = {
+    "host", "content-length", "connection", "transfer-encoding", "keep-alive",
+    "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade",
+}
 
-    Laufzeitfehler (Node-RED nicht erreichbar, Timeout, kaputte Antwort) werden
+
+def forward(handler, target_base: str) -> None:
+    """Request an target_base weiterleiten und Antwort zurückspielen.
+
+    Alle Header außer Hop-by-Hop werden in beide Richtungen durchgereicht —
+    insbesondere Mcp-Session-Id / Mcp-Protocol-Version (sonst 400 von fastmcp)
+    und Accept (sonst -32600).
+
+    Laufzeitfehler (Upstream nicht erreichbar, Timeout, kaputte Antwort) werden
     geloggt und als 502/500 an den Client gemeldet — nie als nackter Traceback.
     """
     method, path = handler.command, handler.path
@@ -74,12 +85,11 @@ def forward(handler, target_base: str) -> None:
     try:
         length = int(handler.headers.get("Content-Length") or 0)
         body = handler.rfile.read(length) if length else None
-        headers = {"Content-Type": handler.headers.get("Content-Type", "application/json")}
-        # Accept durchreichen — fastmcp verlangt "application/json, text/event-stream",
-        # sonst antwortet es mit -32600 (Not Acceptable)
-        accept = handler.headers.get("Accept")
-        if accept:
-            headers["Accept"] = accept
+        headers = {
+            k: v for k, v in handler.headers.items()
+            if k.lower() not in HOP_BY_HOP
+        }
+        headers.setdefault("Content-Type", "application/json")
         req = urllib.request.Request(
             target_base + path,
             data=body,
@@ -104,7 +114,9 @@ def forward(handler, target_base: str) -> None:
         data = resp.read()
         status = getattr(resp, "status", None) or resp.code
         handler.send_response(status)
-        handler.send_header("Content-Type", resp.headers.get("Content-Type", "application/json"))
+        for k, v in resp.headers.items():
+            if k.lower() not in HOP_BY_HOP:
+                handler.send_header(k, v)
         handler.send_header("Content-Length", str(len(data)))
         handler.end_headers()
         handler.wfile.write(data)

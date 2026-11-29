@@ -98,6 +98,7 @@ class FakeHandler:
         self.rfile = open(os.devnull, "rb")
         self.status = None
         self.body = b""
+        self.sent_headers = {}
 
     class _W:
         def __init__(self, outer): self.outer = outer
@@ -110,8 +111,8 @@ class FakeHandler:
     def send_response(self, status):
         self.status = status
 
-    def send_header(self, *a):
-        pass
+    def send_header(self, k, v):
+        self.sent_headers[k] = v
 
     def end_headers(self):
         pass
@@ -164,3 +165,34 @@ def test_forward_passes_accept_header(monkeypatch):
     h = FakeHandler(accept="application/json, text/event-stream")
     entrypoint.forward(h, "http://127.0.0.1:18888")
     assert seen["accept"] == "application/json, text/event-stream"
+
+
+def test_forward_relays_session_headers_both_ways(monkeypatch):
+    # streamable-http: initialize antwortet mit Mcp-Session-Id (Response-Header),
+    # Folge-Requests schicken ihn als Mcp-Session-Id (Request-Header) — beides muss
+    # durchgereicht werden, sonst 400 vom fastmcp-Server
+    import io
+    from email.message import Message
+
+    seen = {}
+
+    class Resp:
+        status = 200
+        headers = Message()
+        headers["Content-Type"] = "text/event-stream"
+        headers["Mcp-Session-Id"] = "sess-abc-123"
+
+        def read(self):
+            return b"event: message\ndata: {}\n\n"
+
+    def fake(req, timeout=None):
+        seen["req_session"] = req.headers.get("Mcp-Session-Id")
+        return Resp()
+
+    monkeypatch.setattr(entrypoint.urllib.request, "urlopen", fake)
+    h = FakeHandler()
+    h.headers["Mcp-Session-Id"] = "sess-abc-123"
+    entrypoint.forward(h, "http://127.0.0.1:18888")
+    assert seen["req_session"] == "sess-abc-123"
+    assert h.sent_headers.get("Mcp-Session-Id") == "sess-abc-123"
+    assert h.sent_headers.get("Content-Type") == "text/event-stream"
