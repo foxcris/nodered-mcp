@@ -21,6 +21,8 @@ on:
       - "Dockerfile"
       - "entrypoint.py"
       - "requirements.txt"
+      - "requirements-dev.txt"
+      - "tests/"
       - ".github/workflows/build-mcp-nodered.yml"
       - ".trivyignore"
 
@@ -57,6 +59,11 @@ jobs:
           tags: nodered-mcp:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Unit-Tests (entrypoint)
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest tests/ -q
 
       - name: Install trivy (gepinnt)
         id: trivyinstall

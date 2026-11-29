@@ -58,11 +58,6 @@ FRONT_PORT = int(os.environ.get("FRONT_PORT", "8000"))
 BACK_PORT = int(os.environ.get("BACK_PROXY_PORT", "18801"))
 CHILD_PORT = int(os.environ.get("CHILD_PORT", "18888"))
 
-if not NODERED_URL and not (HA_URL and HA_INGRESS_ADDON and HA_TOKEN):
-    sys.exit(
-        "Fehler: NODERED_URL oder (HA_URL + HA_INGRESS_ADDON + HA_TOKEN) setzen"
-    )
-
 _lock = threading.Lock()
 _state = {"base": NODERED_URL, "token": STATIC_TOKEN}
 _child: subprocess.Popen | None = None
@@ -314,6 +309,10 @@ def refresh_loop() -> None:
 
 
 def main() -> None:
+    if not NODERED_URL and not (HA_URL and HA_INGRESS_ADDON and HA_TOKEN):
+        sys.exit(
+            "Fehler: NODERED_URL oder (HA_URL + HA_INGRESS_ADDON + HA_TOKEN) setzen"
+        )
     resolve_initial()
 
     if not MCP_AUTH_TOKEN:
