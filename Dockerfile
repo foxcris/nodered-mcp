@@ -9,9 +9,9 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
- && useradd -m -u 1000 mcp
+RUN pip install --no-cache-dir -r requirements.txt
 COPY entrypoint.py /app/entrypoint.py
-USER mcp
+# Läuft als root: der Supervisor legt /data/options.json mit root-UID an —
+# ein Non-Root-User bekommt Permission denied (HA-Add-ons laufen standardmäßig als root).
 EXPOSE 8000
 CMD ["python3", "/app/entrypoint.py"]

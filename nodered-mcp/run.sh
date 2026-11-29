@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Optionen aus /data/options.json lesen — mit python3 (im Image vorhanden, jq nicht)
+# Optionen aus /data/options.json lesen — mit python3 (im Image vorhanden, jq nicht).
+# Container läuft als root, sonst ist /data/options.json nicht lesbar (Permission denied).
 if [ ! -f /data/options.json ]; then
     echo "[run.sh] FEHLER: /data/options.json fehlt" >&2
     exit 1
 fi
-eval "$(python3 - <<'PY'
+OPTS=$(python3 - <<'PY'
 import json, shlex
 try:
     o = json.load(open("/data/options.json"))
 except Exception as exc:
-    raise SystemExit(f"FEHLER: /data/options.json nicht lesbar: {exc}")
+    raise SystemExit(f"[run.sh] FEHLER: /data/options.json nicht lesbar: {exc}")
 def g(key, default):
     v = o.get(key)
     return default if v is None or v == "" else v
@@ -23,7 +24,8 @@ print("SSL=" + shlex.quote("true" if ssl in (True, "true", "on", 1) else "false"
 print("CERTFILE=" + shlex.quote(str(g("certfile", "fullchain.pem"))))
 print("KEYFILE=" + shlex.quote(str(g("keyfile", "privkey.pem"))))
 PY
-)"
+) || exit 1
+eval "$OPTS"
 
 if [ -z "$TOKEN" ] || [ "${#TOKEN}" -lt 16 ]; then
     echo "FEHLER: Option mcp_auth_token fehlt oder < 16 Zeichen — Add-on startet nicht ohne Auth-Token." >&2
