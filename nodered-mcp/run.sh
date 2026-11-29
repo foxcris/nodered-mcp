@@ -11,9 +11,7 @@ if [ -z "$TOKEN" ] || [ "${#TOKEN}" -lt 16 ]; then
 fi
 
 export NODERED_URL
-export NODERED_MCP_TRANSPORT="http"
 export FRONT_PORT
-export BACK_PROXY_PORT="${BACK_PROXY_PORT:-18801}"
 export CHILD_PORT="${CHILD_PORT:-18888}"
 export MCP_AUTH_TOKEN="$TOKEN"
 

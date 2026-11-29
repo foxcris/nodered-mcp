@@ -18,7 +18,7 @@ KI-Clients (z. B. Mistral Vibe) das Lesen, Ändern und Deployen von Node-RED-Flo
 | Option | Default | Beschreibung |
 |---|---|---|
 | `mcp_auth_token` | *(leer, Pflicht)* | Bearer-Token für MCP-Clients. Muss mindestens 16 Zeichen lang sein — ohne gültiges Token startet das Add-on nicht. |
-| `nodered_url` | `http://127.0.0.1:46836` | Base-URL der Node-RED Admin API. Default ist der Backend-Port des Node-RED-Addons auf dem gleichen Host (`upstream backend` in dessen nginx-Konfiguration). |
+| `nodered_url` | `http://127.0.0.1:46836` | Base-URL der Node-RED Admin API. Default ist der Backend-Port des Node-RED-Add-ons auf dem gleichen Host. |
 | `front_port` | `8000` | Port, auf dem der MCP-Endpunkt auf dem HA-Host lauscht (Host-Netzwerk). |
 
 ## MCP-Client einrichten (Beispiel: Mistral Vibe)
@@ -42,6 +42,14 @@ curl -s -X POST http://127.0.0.1:8000/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}'
 ```
 
+## Architektur
+
+```
+MCP-Client → Front-Proxy :front_port (prüft Bearer-Token, 401 sonst)
+           → nodered-mcp 127.0.0.1:18888 (loopback only)
+           → nodered_url (Node-RED Admin API)
+```
+
 ## Sicherheit
 
 - **Bearer-Pflicht:** Der Front-Proxy auf `front_port` prüft bei jedem Request
@@ -52,45 +60,29 @@ curl -s -X POST http://127.0.0.1:8000/mcp \
   Supervisor-API und wird nicht im HA-Frontend eingebettet.
 - **Nur LAN:** Der Port lauscht auf dem HA-Host im LAN. **Kein Port-Forwarding**
   nach außen einrichten. Für externen Zugriff einen authentifizierten Reverse
-  Proxy (z. B. mit zusätzlichem Login) davorschalten.
+  Proxy davorschalten.
 - **Node-RED selbst** ist nur auf `127.0.0.1:46836` erreichbar (nicht exponiert);
   das Add-on ist die einzige Brücke.
 
 ### Warum `host_network`?
 
-Das Node-RED-Add-on läuft selbst im Host-Netzwerk, sein Admin-Backend hört auf
-`127.0.0.1:46836`. Der HA-Ingress ist für externe/programmatische Zugriffe seit
-HA 2023.3.3 nicht mehr nutzbar (core#89919; der Supervisor lehnt programmatisch
-erzeugte Sessions am HTTP-Ingress mit „No valid ingress session" ab). Damit dieses
-Add-on Node-RED ohne HA-Ingress und ohne HA-Token erreicht, braucht es das
-Host-Netzwerk. Dafür verzichtet es auf Ingress, HA-API-Zugriff und Port-Mappings
-und ist per Bearer-Token abgesichert.
+Das Node-RED-Add-on läuft im Host-Netzwerk des HA-Hosts, sein Admin-Backend hört
+auf `127.0.0.1:46836`. Dieses Add-on braucht daher ebenfalls das Host-Netzwerk, um
+Node-RED direkt zu erreichen. Dafür verzichtet es auf Ingress, HA-API-Zugriff und
+Port-Mappings und ist per Bearer-Token abgesichert.
 
-## Architektur
+## Voraussetzungen
 
-```
-MCP-Client → Front-Proxy :front_port (prüft Bearer-Token, 401 sonst)
-           → nodered-mcp :18888 (loopback only)
-           → Back-Proxy 127.0.0.1:18801 → NODERED_URL (Node-RED Admin API)
-```
-
-Der MCP-Prozess läuft dauerhaft; es gibt keine Session-Rotation.
+- Node-RED als Add-on auf dem gleichen Host, Admin-Backend ohne `adminAuth`
+  (Default des Node-RED-Add-ons). Bei aktivem `adminAuth` ist der Backend-Port
+  nicht token-frei erreichbar — dann `nodered_url` auf eine entsprechend
+  erreichbare URL anpassen.
 
 ## Updates
 
 Das Add-on baut sein Image aus `ghcr.io/foxcris/nodered-mcp:latest` (CI baut bei
 Push auf `main`). Update = Add-on im Supervisor neu bauen (Rebuild), dann neu
 starten.
-
-## Bekannte Einschränkungen
-
-- Läuft nur sinnvoll auf dem gleichen Host wie das Node-RED-Add-on
-  (default `nodered_url` = `127.0.0.1:46836`). Für Remote-Node-RED `nodered_url`
-  anpassen (dann ggf. ohne Host-Netz betreibbar, hier aber bewusst mit Host-Netz).
-- Node-RED muss ohne `adminAuth` laufen oder der Zugriff muss über
-  `nodered_url` auf ein erreichbares, token-freies Backend zeigen — bei aktivem
-  `adminAuth` (httpNode.username/password in den Node-RED-Optionen) wird ein
-  Node-RED-Token benötigt, den dieses Add-on nicht verwaltet.
 
 ## Support / Bugs
 

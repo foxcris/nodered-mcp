@@ -1,2 +1,1 @@
 nodered-mcp
-websockets

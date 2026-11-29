@@ -2,6 +2,13 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/). Neueste Version oben.
 
+## 1.2.0
+
+- Entrypoint verschlankt: nur noch Front-Proxy (Bearer-Prüfung) vor dem
+  MCP-Prozess, der Node-RED direkt per `NODERED_URL` erreicht. Back-Proxy und
+  Session-/Token-Refresh entfallen.
+- Doku neu geschrieben (nur IST-Stand).
+
 ## 1.1.0
 
 - Erstes Add-on-Release: MCP-Server für Node-RED als lokales HA-Add-on
