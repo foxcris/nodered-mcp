@@ -44,6 +44,13 @@ NODERED_URL = os.environ.get("NODERED_URL", "").rstrip("/")
 HA_URL = os.environ.get("HA_URL", "").rstrip("/")
 HA_TOKEN = os.environ.get("HA_TOKEN", "")
 HA_INGRESS_ADDON = os.environ.get("HA_INGRESS_ADDON", "")
+# HA-Login-Flow (statt LLAT): /api/hassio/ingress/session akzeptiert seit HA Core
+# 2023.3.3 keine Long-Lived Access Tokens mehr (401, home-assistant/core#89919).
+# Mit Username/Passwort holen wir uns einen browser-artigen Access-Token, der
+# Ingress-Sessions erstellen darf, und refreshen ihn vor Ablauf.
+HA_USERNAME = os.environ.get("HA_USERNAME", "")
+HA_PASSWORD = os.environ.get("HA_PASSWORD", "")
+HA_CLIENT_ID = os.environ.get("HA_CLIENT_ID", "http://nodered-mcp.local/")
 STATIC_TOKEN = os.environ.get("NODERED_TOKEN", "")
 USERNAME = os.environ.get("NODERED_USERNAME", "")
 PASSWORD = os.environ.get("NODERED_PASSWORD", "")
@@ -55,9 +62,9 @@ FRONT_PORT = int(os.environ.get("FRONT_PORT", "8000"))
 BACK_PORT = int(os.environ.get("BACK_PROXY_PORT", "18801"))
 CHILD_PORT = int(os.environ.get("CHILD_PORT", "18888"))
 
-if not NODERED_URL and not (HA_URL and HA_TOKEN and HA_INGRESS_ADDON):
+if not NODERED_URL and not (HA_URL and HA_INGRESS_ADDON and (HA_TOKEN or (HA_USERNAME and HA_PASSWORD))):
     sys.exit(
-        "Fehler: NODERED_URL oder (HA_URL + HA_TOKEN + HA_INGRESS_ADDON) setzen"
+        "Fehler: NODERED_URL oder (HA_URL + HA_INGRESS_ADDON + (HA_TOKEN | HA_USERNAME+HA_PASSWORD)) setzen"
     )
 
 _lock = threading.Lock()
@@ -71,14 +78,68 @@ def log(msg: str) -> None:
 
 # ---------------------------------------------------------------- Auth-Holen
 
+_ha_token_state = {"access": "", "refresh": "", "expires": 0.0}
+
+def _post_form(path: str, form: dict) -> dict:
+    req = urllib.request.Request(
+        f"{HA_URL}{path}",
+        data=urllib.parse.urlencode(form).encode(),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.load(resp)
+
+def ha_access_token() -> str:
+    """Gültigen HA-Access-Token liefern.
+
+    Primär HA-Login-Flow mit HA_USERNAME/HA_PASSWORD (browser-artiger Token,
+    darf Ingress-Sessions erstellen). Fällt auf HA_TOKEN (LLAT) zurück, wenn
+    keine Credentials konfiguriert sind. Refresht ~5 min vor Ablauf.
+    """
+    if not (HA_USERNAME and HA_PASSWORD):
+        return HA_TOKEN
+    now = time.time()
+    with _lock:
+        if _ha_token_state["access"] and now < _ha_token_state["expires"] - 300:
+            return _ha_token_state["access"]
+        if _ha_token_state["refresh"]:
+            try:
+                data = _post_form("/auth/token", {
+                    "grant_type": "refresh_token",
+                    "refresh_token": _ha_token_state["refresh"],
+                    "client_id": HA_CLIENT_ID,
+                })
+                _ha_token_state["access"] = data["access_token"]
+                _ha_token_state["refresh"] = data.get("refresh_token", _ha_token_state["refresh"])
+                _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
+                log("HA-Access-Token via Refresh erneuert")
+                return _ha_token_state["access"]
+            except Exception as exc:
+                log(f"HA-Token-Refresh fehlgeschlagen ({exc}), versuche Login")
+        code = _post_form("/auth/login", {
+            "client_id": HA_CLIENT_ID,
+            "username": HA_USERNAME,
+            "password": HA_PASSWORD,
+        })["auth_code"]
+        data = _post_form("/auth/token", {
+            "grant_type": "authorization_code",
+            "code": code,
+            "client_id": HA_CLIENT_ID,
+        })
+        _ha_token_state["access"] = data["access_token"]
+        _ha_token_state["refresh"] = data.get("refresh_token", "")
+        _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
+        log("HA-Access-Token via Login-Flow geholt")
+        return _ha_token_state["access"]
+
 def fetch_ingress_session() -> str:
-    """Neue HA-Ingress-Session für das Addon holen (LLAT als Bearer)."""
+    """Neue HA-Ingress-Session für das Addon holen (Access-Token als Bearer)."""
     req = urllib.request.Request(
         f"{HA_URL}/api/hassio/ingress/session",
         data=json.dumps({"addon": HA_INGRESS_ADDON}).encode(),
         headers={
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {HA_TOKEN}",
+            "Authorization": f"Bearer {ha_access_token()}",
         },
     )
     with urllib.request.urlopen(req, timeout=15) as resp:
@@ -209,7 +270,7 @@ def start_child() -> None:
     env["NODERED_MCP_PORT"] = str(CHILD_PORT)
     env.pop("NODERED_TOKEN", None)
     # Credentials nicht an den MCP-Prozess weiterreichen
-    for key in ("NODERED_USERNAME", "NODERED_PASSWORD", "HA_TOKEN", "MCP_AUTH_TOKEN"):
+    for key in ("NODERED_USERNAME", "NODERED_PASSWORD", "HA_TOKEN", "HA_USERNAME", "HA_PASSWORD", "HA_CLIENT_ID", "MCP_AUTH_TOKEN"):
         env.pop(key, None)
     _child = subprocess.Popen(["nodered-mcp"], env=env)
 
