@@ -89,49 +89,78 @@ def _post_form(path: str, form: dict) -> dict:
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.load(resp)
 
+def _post_json(path: str, payload: dict) -> dict:
+    req = urllib.request.Request(
+        f"{HA_URL}{path}",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.load(resp)
+
+def ha_login_flow() -> dict:
+    """Login-Flow (POST /auth/flow) mit Username/Passwort -> Tokens.
+
+    Der Legacy-Endpunkt /auth/login ist in aktuellen HA-Versionen entfernt (404);
+    /auth/flow ist der verbleibende nicht-interaktive Weg. Der resultierende
+    Access-Token ist kein LLAT und darf Ingress-Sessions erstellen (core#89919).
+    """
+    flow = _post_json("/auth/flow", {"client_id": HA_CLIENT_ID, "redirect_uri": HA_CLIENT_ID})
+    flow_id = flow["flow_id"]
+    res = _post_json(f"/auth/flow/{flow_id}", {
+        "client_id": HA_CLIENT_ID,
+        "username": HA_USERNAME,
+        "password": HA_PASSWORD,
+    })
+    code = (res.get("result") or {}).get("auth_code") or res.get("auth_code")
+    if not code:
+        raise RuntimeError(f"Login-Flow lieferte keinen auth_code: {res}")
+    return _post_form("/auth/token", {
+        "grant_type": "authorization_code",
+        "code": code,
+        "client_id": HA_CLIENT_ID,
+    })
+
 def ha_access_token() -> str:
     """Gültigen HA-Access-Token liefern.
 
-    Primär Refresh-Token-Grant mit HA_TOKEN: seit HA 2026.11 ist das Profil-Token
-    ein Refresh Token, das nicht mehr direkt als Bearer akzeptiert wird (401) und
-    für /api/hassio/ingress/session ohnehin nicht zugelassen ist (LLAT-Sperre seit
-    Core 2023.3.3, core#89919). Der per grant_type=refresh_token erzeugte Access-
-    Token ist ein „normaler" Token und darf Ingress-Sessions erstellen.
-    Fällt auf HA_USERNAME/HA_PASSWORD (Login-Flow) zurück. Refresht ~5 min vor Ablauf.
+    Primär Login-Flow mit HA_USERNAME/HA_PASSWORD (browser-artiger Token, darf
+    Ingress-Sessions erstellen; LLATs sind dort seit Core 2023.3.3 gesperrt).
+    Fällt auf HA_TOKEN (Refresh-Token-Grant) zurück. Refresht ~5 min vor Ablauf.
     """
     now = time.time()
     with _lock:
         if _ha_token_state["access"] and now < _ha_token_state["expires"] - 300:
             return _ha_token_state["access"]
-        refresh = _ha_token_state["refresh"] or HA_TOKEN
-        if refresh:
+        if _ha_token_state["refresh"]:
+            try:
+                data = _post_form("/auth/token", {
+                    "grant_type": "refresh_token",
+                    "refresh_token": _ha_token_state["refresh"],
+                    "client_id": HA_CLIENT_ID,
+                })
+                _ha_token_state["access"] = data["access_token"]
+                _ha_token_state["refresh"] = data.get("refresh_token", _ha_token_state["refresh"])
+                _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
+                log("HA-Access-Token via Refresh erneuert")
+                return _ha_token_state["access"]
+            except Exception as exc:
+                log(f"HA-Token-Refresh fehlgeschlagen ({exc}), versuche Login-Flow")
+        if HA_USERNAME and HA_PASSWORD:
+            data = ha_login_flow()
+        elif HA_TOKEN:
             data = _post_form("/auth/token", {
                 "grant_type": "refresh_token",
-                "refresh_token": refresh,
+                "refresh_token": HA_TOKEN,
                 "client_id": HA_CLIENT_ID,
             })
-            _ha_token_state["access"] = data["access_token"]
-            _ha_token_state["refresh"] = data.get("refresh_token", refresh)
-            _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
-            log("HA-Access-Token via Refresh-Token-Grant geholt/erneuert")
-            return _ha_token_state["access"]
-        if HA_USERNAME and HA_PASSWORD:
-            code = _post_form("/auth/login", {
-                "client_id": HA_CLIENT_ID,
-                "username": HA_USERNAME,
-                "password": HA_PASSWORD,
-            })["auth_code"]
-            data = _post_form("/auth/token", {
-                "grant_type": "authorization_code",
-                "code": code,
-                "client_id": HA_CLIENT_ID,
-            })
-            _ha_token_state["access"] = data["access_token"]
-            _ha_token_state["refresh"] = data.get("refresh_token", "")
-            _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
-            log("HA-Access-Token via Login-Flow geholt")
-            return _ha_token_state["access"]
-        sys.exit("Fehler: HA_TOKEN (Refresh Token) oder HA_USERNAME+HA_PASSWORD setzen")
+        else:
+            sys.exit("Fehler: HA_USERNAME+HA_PASSWORD oder HA_TOKEN setzen")
+        _ha_token_state["access"] = data["access_token"]
+        _ha_token_state["refresh"] = data.get("refresh_token", "")
+        _ha_token_state["expires"] = now + int(data.get("expires_in", 1800))
+        log("HA-Access-Token via Login-Flow geholt")
+        return _ha_token_state["access"]
 
 def fetch_ingress_session() -> str:
     """Neue HA-Ingress-Session für das Addon holen (Access-Token als Bearer)."""
