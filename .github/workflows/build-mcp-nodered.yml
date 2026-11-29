@@ -19,6 +19,7 @@ on:
     branches: [main]
     paths:
       - "Dockerfile"
+      - "entrypoint.py"
       - "requirements.txt"
       - ".github/workflows/build-mcp-nodered.yml"
       - ".trivyignore"
