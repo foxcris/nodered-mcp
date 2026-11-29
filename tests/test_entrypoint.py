@@ -45,6 +45,7 @@ def test_child_env_points_directly_at_nodered_and_strips_secrets(monkeypatch):
     env = entrypoint.child_env()
     assert env["NODERED_URL"] == "http://127.0.0.1:46836"  # direkt, kein Proxy
     assert env["NODERED_TOKEN"] == "nr-token"
+    assert env["NODERED_MCP_TRANSPORT"] == "http"  # sonst stdio -> Child beendet sich sofort
     assert env["NODERED_MCP_HOST"] == "127.0.0.1"
     assert env["NODERED_MCP_PORT"] == str(entrypoint.CHILD_PORT)
     assert "MCP_AUTH_TOKEN" not in env

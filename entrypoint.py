@@ -172,6 +172,7 @@ class FrontHandler(BaseHTTPRequestHandler):
 def child_env() -> dict:
     """Env für den nodered-mcp-Prozess: NODERED_URL direkt, ohne MCP-Credentials."""
     env = dict(os.environ)
+    env["NODERED_MCP_TRANSPORT"] = "http"  # sonst startet der Child als stdio und beendet sich sofort
     env["NODERED_MCP_HOST"] = "127.0.0.1"
     env["NODERED_MCP_PORT"] = str(CHILD_PORT)
     for key in ("MCP_AUTH_TOKEN", "HA_TOKEN", "HA_USERNAME", "HA_PASSWORD"):
