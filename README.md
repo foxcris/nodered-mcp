@@ -3,6 +3,17 @@
 Docker-Image für den MCP-Server [`ljmerza/nodered-mcp`](https://github.com/ljmerza/nodered-mcp)
 (MCP-Server für Node-RED: Flows lesen/ändern/deployen via Admin API).
 
+**Besonderheit dieses Images:** Der Entrypoint (`entrypoint.py`) ist speziell für
+**Node-RED als Home-Assistant-Addon hinter dem HA-Ingress** gebaut. Node-RED ist dort
+nicht direkt per Port erreichbar, sondern nur über `/api/hassio_ingress/<session>/`.
+Da HA seit Core 2023.3.3 keine LLATs mehr für Ingress-Sessions über HTTP zulässt
+(core#89919) und `/auth/login`/`/auth/flow` entfernt wurden, holt sich der Entrypoint
+die Session über die **WebSocket-API** (`supervisor/ingress/session` +
+`supervisor/ingress/validate_session`, WS-Auth mit LLAT) und schickt bei Requests an
+den Ingress zusätzlich den HA-Bearer mit. Ein Front-Proxy (Port 8000) prüft
+`Authorization: Bearer $MCP_AUTH_TOKEN`, ein Back-Proxy injiziert pro Request das
+aktuelle Token — der MCP-Child läuft dadurch ohne Neustart mit rotierenden Sessions.
+
 - **Image:** `ghcr.io/<github-owner>/nodered-mcp:latest` (plus `:sha`-Tags)
 - **CI:** `.github/workflows/build-mcp-nodered.yml` — wöchentlich + on push, baut mit
   gha-Cache, **Trivy-Scan** (CRITICAL/HIGH → fail, kein Push), push nach ghcr.io
@@ -36,7 +47,8 @@ docker run --rm -e NODERED_URL=http://<ha-ip>:1880 \
 | Variable | Pflicht | Bedeutung |
 |---|---|---|
 | `NODERED_URL` | ja* | Direkte Base-URL der Node-RED Admin API, z. B. `http://<ha-ip>:18800` (Port-Mapping `18800:46836` im Addon — mit Ingress hört der Container auf 46836, nicht 1880) |
-| `HA_URL` + `HA_USERNAME` + `HA_PASSWORD` + `HA_INGRESS_ADDON` | ja* | Ingress-Weg: `HA_URL=http://<ha-ip>:8123`, `HA_USERNAME`/`HA_PASSWORD` = HA-Login (beliebiger User mit Panel-Zugriff auf das Addon; Admin nicht zwingend nötig), `HA_INGRESS_ADDON=a0d7b954_nodered`. Entrypoint holt sich per Login-Flow (`/auth/login` + `/auth/token`) einen Access-Token, erstellt damit per `POST /api/hassio/ingress/session` eine Session und baut `NODERED_URL` selbst. **LLAT (`HA_TOKEN`) funktioniert nicht**: seit HA Core 2023.3.3 lehnt `/api/hassio/ingress/session` Long-Lived Access Tokens mit 401 ab (home-assistant/core#89919) |
+| `HA_URL` + `HA_TOKEN` + `HA_INGRESS_ADDON` | ja* | Ingress-Weg für Node-RED als HA-Addon: `HA_URL=https://home-assistant.example`, `HA_TOKEN` = HA-LLAT (über WS-Auth erlaubt), `HA_INGRESS_ADDON=a0d7b954_nodered`. Der Entrypoint holt die Ingress-Session über die **WebSocket-API** (`supervisor/ingress/session` + `validate_session` an `HA_WS_URL` bzw. `HA_URL`) und baut `NODERED_URL` auf `/api/hassio_ingress/<session>` selbst. HTTP-Login (`/auth/login`, `/auth/flow`) existiert in aktuellen HA nicht mehr (404); LLATs sind für den HTTP-Ingress-Endpunkt gesperrt (core#89919) |
+| `HA_WS_URL` | nein | Separate WS-URL nur für die Session-Erzeugung (z. B. `ws://<ha-ip>:8123` intern), falls der öffentliche Reverse Proxy WS-Upgrades nicht durchreicht. Datenpfad bleibt `HA_URL` |
 | `NODERED_TOKEN` | nein** | Statischer Bearer-Token — dann kein Node-RED-Token-Refresh |
 | `NODERED_USERNAME` / `NODERED_PASSWORD` | nein** | Node-RED `adminAuth`-User; Entrypoint holt/erneuert den Token automatisch |
 | `TOKEN_REFRESH_SECONDS` | nein | Node-RED-Token-Refresh, Default `21600` (6 h) — muss kürzer sein als `sessionExpiryTime` (Default 7 Tage) |
