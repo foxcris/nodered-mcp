@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Bei unerwartetem Exit (set -e) immer loggen, wo das Skript stand
+trap 'echo "[run.sh] exit rc=$? at line $LINENO" >&2' EXIT
 
 # Optionen aus /data/options.json lesen — mit python3 (im Image vorhanden, jq nicht).
 # Container läuft als root, sonst ist /data/options.json nicht lesbar (Permission denied).
@@ -50,7 +52,9 @@ if [ "$SSL" = "true" ]; then
         mkdir -p /data/ssl
         chmod 700 /data/ssl
         if [ ! -s /data/ssl/cert.pem ] || [ ! -s /data/ssl/key.pem ]; then
-            SAN="DNS:localhost,IP:127.0.0.1$(hostname -i 2>/dev/null | awk '{for(i=1;i<=NF;i++) printf ",IP:%s",$i}')"
+            # hostname -i darf nicht fehlschlagen (pipefail+set -e würden das Skript sonst
+            # lautlos killen) — deshalb || true innerhalb der Command-Substitution
+            SAN="DNS:localhost,IP:127.0.0.1$(hostname -i 2>/dev/null | awk '{for(i=1;i<=NF;i++) printf ",IP:%s",$i}' || true)"
             if ! openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
                     -keyout /data/ssl/key.pem -out /data/ssl/cert.pem \
                     -subj "/CN=nodered-mcp" -addext "subjectAltName=$SAN" 2>/dev/null; then
