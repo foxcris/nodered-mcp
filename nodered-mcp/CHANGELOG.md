@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/). Neueste Version oben.
 
+## 1.3.5 (2026-11-30)
+
+- Automatischer Versions-Bump nach erfolgreichem CI-Build (Image gebaut, Trivy-Scan bestanden).
+
+
 ## 1.3.4 (2026-11-29)
 
 - test: Header-Case in Session-Header-Test korrigieren (urllib capitalize)
