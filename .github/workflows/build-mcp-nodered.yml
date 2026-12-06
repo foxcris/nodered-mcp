@@ -51,6 +51,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Cache-Buster fuer apt-Sicherheitslayer (Datum)
+        run: echo "APT_BUST=$(date +%F)" >> "$GITHUB_ENV"
+
       - name: Build image (lokal im runner, mit gha cache)
         id: build
         uses: docker/build-push-action@v7
@@ -58,6 +61,7 @@ jobs:
           context: .
           load: true
           tags: nodered-mcp:ci
+          build-args: APT_BUST=${{ env.APT_BUST }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

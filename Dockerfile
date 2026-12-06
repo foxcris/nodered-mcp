@@ -1,7 +1,11 @@
 FROM python:3.12-slim
 
 # Sicherheitsupdates des Base-Images einspielen (Trivy-Gate im CI failt sonst
-# auf CRITICAL/HIGH in den Debian-Paketen des slim-Images)
+# auf CRITICAL/HIGH in den Debian-Paketen des slim-Images).
+# APT_BUST bustet den Build-Cache (gha) dieser Schicht — sonst wird eine
+# veraltete apt-Schicht aus dem Cache gezogen, wenn das Base-Image-Tag stehen
+# bleibt, obwohl Debian Sicherheitsfixes released hat (z. B. openssl 3.5.10).
+ARG APT_BUST="1"
 RUN apt-get update \
  && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends openssl \
