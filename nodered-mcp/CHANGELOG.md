@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/). Neueste Version oben.
 
+## 1.3.7 (2026-12-07)
+
+- Automatischer Versions-Bump nach erfolgreichem CI-Build (Image gebaut, Trivy-Scan bestanden).
+
+
 ## 1.3.6 (2026-12-06)
 
 - ci: apt-Sicherheitslayer im Image-Build gegen gha-Cache busten

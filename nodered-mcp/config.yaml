@@ -1,6 +1,6 @@
 name: "nodered-mcp"
 description: "MCP-Server für Node-RED (ljmerza/nodered-mcp) mit Bearer-Auth-Front-Proxy. Spricht Node-RED direkt auf 127.0.0.1 an (Host-Netz)."
-version: "1.3.6"
+version: "1.3.7"
 slug: "nodered_mcp"
 url: "https://github.com/foxcris/nodered-mcp/tree/main/nodered-mcp"
 arch:
