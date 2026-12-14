@@ -1,0 +1,19 @@
+{
+  "SchemaVersion": 2,
+  "Trivy": {
+    "Version": "0.77.0"
+  },
+  "ReportID": "01a27640-c695-72c4-959c-3c35d2eff0af",
+  "CreatedAt": "2026-12-14T20:31:26.357182162Z",
+  "ArtifactID": "sha256:51c86317fceaa06ff84631512ea2842cd531eba427f179f498e4c818c717cfa5",
+  "ArtifactName": ".",
+  "ArtifactType": "repository",
+  "Metadata": {
+    "RepoURL": "https://github.com/foxcris/nodered-mcp",
+    "Branch": "main",
+    "Commit": "1da0198fa8d737c18c8065074e8809f9b9a17edb",
+    "CommitMsg": "chore(addon): Version auf 1.3.7 erhoeht + CHANGELOG [ci skip]",
+    "Author": "github-actions[bot] \u003cgithub-actions[bot]@users.noreply.github.com\u003e",
+    "Committer": "github-actions[bot] \u003cgithub-actions[bot]@users.noreply.github.com\u003e"
+  }
+}
