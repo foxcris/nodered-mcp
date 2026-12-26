@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/). Neueste Version oben.
 
+## 1.3.10 (2026-12-26)
+
+- docs: adopt project-template rules with retroactive requirements
+
+
 ## 1.3.9 (2026-12-21)
 
 - Automatischer Versions-Bump nach erfolgreichem CI-Build (Image gebaut, Trivy-Scan bestanden).
