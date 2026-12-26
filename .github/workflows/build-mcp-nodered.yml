@@ -32,7 +32,18 @@ permissions:
   packages: write
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Ruff lint
+        run: |
+          pipx install ruff
+          ruff check .
+
   build:
+    needs: lint
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

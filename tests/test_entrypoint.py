@@ -23,21 +23,25 @@ class Headers:
         return self._h.get(key, default)
 
 
+# REQ-001
 def test_authorized_with_valid_token():
     assert entrypoint.authorized(Headers("Bearer secret")) is True
 
 
+# REQ-001
 def test_authorized_rejects_wrong_or_missing_token():
     assert entrypoint.authorized(Headers("Bearer wrong")) is False
     assert entrypoint.authorized(Headers()) is False
     assert entrypoint.authorized(Headers("secret")) is False
 
 
+# REQ-002
 def test_authorized_open_when_no_token_configured(monkeypatch):
     monkeypatch.setattr(entrypoint, "MCP_AUTH_TOKEN", "")
     assert entrypoint.authorized(Headers()) is True
 
 
+# REQ-005
 def test_child_env_points_directly_at_nodered_and_strips_secrets(monkeypatch):
     monkeypatch.setenv("MCP_AUTH_TOKEN", "secret")
     monkeypatch.setenv("HA_TOKEN", "llat")
@@ -52,18 +56,21 @@ def test_child_env_points_directly_at_nodered_and_strips_secrets(monkeypatch):
     assert "HA_TOKEN" not in env
 
 
+# REQ-007
 def test_main_guard_exits_without_nodered_url(monkeypatch):
     monkeypatch.setattr(entrypoint, "NODERED_URL", "")
     with pytest.raises(SystemExit):
         entrypoint.main()
 
 
+# REQ-006
 def test_ssl_context_none_without_env(monkeypatch):
     monkeypatch.setattr(entrypoint, "FRONT_SSL_CERT", "")
     monkeypatch.setattr(entrypoint, "FRONT_SSL_KEY", "")
     assert entrypoint.make_ssl_context() is None
 
 
+# REQ-006
 def test_ssl_context_bad_cert_exits_with_message(monkeypatch):
     monkeypatch.setattr(entrypoint, "FRONT_SSL_CERT", "/nonexistent/cert.pem")
     monkeypatch.setattr(entrypoint, "FRONT_SSL_KEY", "/nonexistent/key.pem")
@@ -71,6 +78,7 @@ def test_ssl_context_bad_cert_exits_with_message(monkeypatch):
         entrypoint.make_ssl_context()
 
 
+# REQ-006
 def test_ssl_context_self_signed_roundtrip(tmp_path, monkeypatch):
     import subprocess
     cert = tmp_path / "cert.pem"
@@ -118,6 +126,7 @@ class FakeHandler:
         pass
 
 
+# REQ-004
 def test_forward_502_on_upstream_unreachable(monkeypatch, capsys):
     import urllib.error
 
@@ -135,6 +144,7 @@ def test_forward_502_on_upstream_unreachable(monkeypatch, capsys):
     assert "502" in out and "10.0.0.9" in out and "/mcp" in out
 
 
+# REQ-004
 def test_forward_passes_http_error_through(monkeypatch):
     import urllib.error
     import io
@@ -151,6 +161,7 @@ def test_forward_passes_http_error_through(monkeypatch):
     assert h.body == b'{"error":"x"}'
 
 
+# REQ-003
 def test_forward_passes_accept_header(monkeypatch):
     # fastmcp verlangt "application/json, text/event-stream" — ohne Accept -> -32600
     import urllib.error
@@ -167,11 +178,12 @@ def test_forward_passes_accept_header(monkeypatch):
     assert seen["accept"] == "application/json, text/event-stream"
 
 
+# REQ-003
 def test_forward_relays_session_headers_both_ways(monkeypatch):
     # streamable-http: initialize antwortet mit Mcp-Session-Id (Response-Header),
     # Folge-Requests schicken ihn als Mcp-Session-Id (Request-Header) — beides muss
     # durchgereicht werden, sonst 400 vom fastmcp-Server
-    import io
+    # CHANGED: unused io import removed (ruff F401)
     from email.message import Message
 
     seen = {}
